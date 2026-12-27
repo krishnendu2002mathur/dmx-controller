@@ -8,6 +8,7 @@
 #include <base64.h>
 #include <driver/uart.h>
 #include <rom/ets_sys.h>
+#include "fw_version.h"
 #include "web_ui.h"
 
 // ===================== Hardware (MAX485) =====================
@@ -594,9 +595,9 @@ static void handleGetDmx() {
   sp = effSpeed;
   portEXIT_CRITICAL(&dmxMux);
 
-  char buf[512];
-  int o = snprintf(buf, sizeof(buf), "{\"fx\":\"%s\",\"sp\":%u,\"c\":[%u,%u,%u,%u,%u,%u,%u,%u],\"names\":\"",
-                   EFFECT_NAMES[ef], sp, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+  char buf[576];
+  int o = snprintf(buf, sizeof(buf), "{\"ver\":\"%s\",\"fx\":\"%s\",\"sp\":%u,\"c\":[%u,%u,%u,%u,%u,%u,%u,%u],\"names\":\"",
+                   FW_VERSION, EFFECT_NAMES[ef], sp, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
   for (uint8_t i = 0; i < EFFECT_COUNT && o < int(sizeof(buf)) - 16; i++)
     o += snprintf(buf + o, sizeof(buf) - o, "%s%s", i ? "," : "", EFFECT_NAMES[i]);
   snprintf(buf + o, sizeof(buf) - o, "\"}");
@@ -756,7 +757,7 @@ void setup() {
   delay(150);
   loadState();
   initDmx();
-  Serial.printf("DMX TX ready (TX=%d, EN=%d)\n", DMX_TX_PIN, DMX_EN_PIN);
+  Serial.printf("ESP32 DMX512 v%s | DMX TX ready (TX=%d, EN=%d)\n", FW_VERSION, DMX_TX_PIN, DMX_EN_PIN);
   setupWiFi();
 
   server.enableCORS(true);  // lets the page also run from http://localhost (for system-audio capture)

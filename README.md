@@ -20,7 +20,14 @@ An ESP32 + MAX485 DMX512 lighting controller with an embedded web interface, low
 - **Low-Latency WebSocket (`:81`) + HTTP (`:80`) + CORS:**
   - Binary WebSocket frames for smooth real-time control, with automatic HTTP fallback.
   - CORS enabled so the UI can run either directly from the ESP32 or from `http://localhost:8080` for secure-context System Audio capture.
-- **Web-Only OTA Firmware Updates:** Drag & drop `firmware.bin` directly in the webpage to flash updates over Wi-Fi.
+- **Oculizer-Inspired Mel-FFT & Adaptive ML Scene Clustering (`web/oculizer_engine.js`):**
+  - 24-band HTK Mel-scaled FFT filterbank (40 Hz–14 kHz), 8 MFCCs, spectral centroid, 85% rolloff, spectral flatness, and Mel spectral flux computed live in the browser with zero external dependencies.
+  - Online 2D PCA projection + adaptive K-Means / K-Means++ scene clustering (`3–8` scenes) with live **2D PCA Cluster Map** and **24-Band Mel FFT** visualizer.
+  - 3 Director engine modes: **Hybrid (FSM + Oculizer)**, **Pure Oculizer (Mel + K-Means)**, and **Classic FSM (v1.0)**.
+- **Versioned Firmware Releases & Rollback:**
+  - Every `pio run` embeds the version from `VERSION` (`include/fw_version.h`) and automatically archives an OTA-ready binary to `firmware/esp32-dmx-v<VERSION>.bin` (documented in `CHANGELOG.md`).
+  - Revert to an earlier release anytime by uploading its archived `.bin` (e.g. `firmware/esp32-dmx-v1.0.0.bin`) in **Firmware Update (OTA)**.
+- **Web-Only OTA Firmware Updates:** Drag & drop any versioned `.bin` directly in the webpage to flash updates or roll back over Wi-Fi.
 - **Wi-Fi Manager + mDNS + State Persistence:** Automatic Access Point fallback (`ESP32-DMX`), in-browser Wi-Fi scanner/config saved in NVS, `http://esp32-dmx.local` discovery, and automatic restore of the last DMX look after power loss.
 
 ---
@@ -71,17 +78,25 @@ Designed for a standard 5+ channel RGB LED PAR fixture (with CH 6–8 accessible
 
 ```text
 DMX/
-├── platformio.ini                      # PlatformIO config (esp32dev, -Os flags, pre-build web embedder)
+├── VERSION                             # Current semantic firmware version (e.g. 1.1.0)
+├── CHANGELOG.md                        # Release history, rollback steps, and release workflow
+├── platformio.ini                      # PlatformIO config (esp32dev, -Os flags, versioning + web embedder)
+├── firmware/
+│   ├── esp32-dmx-v1.0.0.bin            # Archived baseline v1.0.0 firmware (for instant OTA rollback)
+│   └── esp32-dmx-v1.1.0.bin            # Auto-archived versioned firmware binary
 ├── src/
 │   └── main.cpp                        # ESP32 firmware: UART2 DMX512 TX, 25 effects, Beat Engine, HTTP :80, WS :81, OTA, NVS
 ├── include/
+│   ├── fw_version.h                    # Auto-generated FW_VERSION macro from VERSION
 │   └── web_ui.h                        # Auto-generated gzipped web UI byte array (do not edit manually)
 ├── web/
-│   ├── index.html                      # Web controller UI, AudioWorklet analyzer, WebSocket client, OTA & Wi-Fi settings
-│   ├── dj_director.js                  # Modular Intelligent DJ Lighting Director (6 components + 8 test scenarios)
+│   ├── index.html                      # Web controller UI, AudioWorklet + Mel-FFT analyzer, 2D PCA map, OTA & Wi-Fi settings
+│   ├── oculizer_engine.js              # Oculizer-inspired 24-band Mel-FFT, MFCCs, online 2D PCA & adaptive K-Means clusterer
+│   ├── dj_director.js                  # Modular Intelligent DJ Lighting Director (Hybrid / Pure Oculizer / Classic FSM)
 │   └── start-local-controller.command  # macOS launcher serving web/ on http://localhost:8080 for System Audio capture
 └── tools/
-    └── embed_web.py                    # Pre-build script: inlines dj_director.js, minifies & gzips into include/web_ui.h
+    ├── release_firmware.py             # Pre/post build script: syncs include/fw_version.h & archives firmware/esp32-dmx-v<VER>.bin
+    └── embed_web.py                    # Pre-build script: inlines JS modules, minifies & gzips into include/web_ui.h
 ```
 
 ---

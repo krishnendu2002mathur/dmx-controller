@@ -35,6 +35,10 @@ button.on{background:#2a5298;border-color:#5f9bff;color:#fff;box-shadow:0 0 0 1p
 .pill.st-PEAK{background:#4a1414;color:#ff6b6b;border-color:#a82424}
 .pill.st-BREAKDOWN{background:#141e38;color:#8ea6e8;border-color:#2b3e70}
 .pill.st-OUTRO{background:#181a28;color:#9ea6bd;border-color:#34394f}
+.cpill{font-size:.73rem;padding:3px 9px;border-radius:999px;font-weight:700;border:1px solid var(--bd);background:#151d2e;color:#cfe2ff}
+.oc-box{background:var(--p2);border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:10px}
+.oc-box canvas{height:126px;margin-bottom:8px;background:#0b0e15}
+.ver{font-size:.72rem;padding:2px 7px;border-radius:6px;background:#1a2234;border:1px solid var(--bd);color:var(--mu);font-weight:600}
 .dbg{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.75rem;line-height:1.5;background:#0b0e15;border:1px solid var(--bd);border-radius:9px;padding:9px 10px;color:#b8c7e8;white-space:pre-wrap}
 .swm{width:22px;height:22px;border-radius:6px;border:1px solid #ffffff33;display:inline-block;vertical-align:middle}
 .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:9px}
@@ -70,7 +74,7 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
 <body>
 <div class="w">
 <header>
-  <h1>ESP32 DMX512 Controller</h1>
+  <div class="r"><h1>ESP32 DMX512 Controller</h1><span class="ver" id="fwv">v1.1.0</span></div>
   <div class="r"><span id="hostw" class="r" hidden><input id="host" type="text" title="ESP32 address"><button id="hostb" style="padding:5px 9px">Connect</button></span><span id="st" class="b">...</span></div>
 </header>
 
@@ -102,7 +106,7 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
 </div>
 
 <div class="c">
-  <div class="ct"><span class="r">Beat Sync <span class="dt" id="bdt"></span><span class="mu" id="bpm">-- BPM</span></span><span class="mu" id="bst">Idle</span></div>
+  <div class="ct"><span class="r">Beat Sync <span class="dt" id="bdt"></span><span class="mu" id="bpm">-- BPM</span></span><span class="r"><button id="vizt" style="padding:3px 8px;font-size:.72rem">Viz: 24-Band Mel</button><span class="mu" id="bst">Idle</span></span></div>
   <div class="r" style="margin-bottom:9px">
     <button id="srcSys">&#128421; System / Tab Audio</button>
     <button id="srcMp3">&#127925; MP3 File</button>
@@ -135,7 +139,7 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
 <!-- Intelligent DJ Lighting Director -->
 <div class="c" id="dj-card">
   <div class="ct">
-    <span class="r">DJ Lighting Director <span id="dj-state" class="pill st-AMBIENT">AMBIENT</span> <span id="dj-swatch" class="swm"></span></span>
+    <span class="r">DJ Lighting Director <span id="dj-state" class="pill st-AMBIENT">AMBIENT</span> <span id="oc-pill" class="cpill">C0 &middot; Deep Ambient</span> <span id="dj-swatch" class="swm"></span></span>
     <button id="dj-toggle" class="pr">Auto DJ: OFF</button>
   </div>
   <div class="rh" style="margin-bottom:9px">
@@ -143,6 +147,28 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
     <div class="r">
       <button id="dj-mo" style="padding:5px 10px;font-size:.76rem">Manual Override: OFF</button>
       <button id="dj-resume" class="pr" style="padding:5px 10px;font-size:.76rem" hidden>Resume Auto DJ</button>
+    </div>
+  </div>
+  <div class="cat">Director Engine (Oculizer ML + FSM)</div>
+  <div class="r" id="dj-eng" style="margin-bottom:10px">
+    <button data-m="hybrid" class="on">Hybrid (FSM + Oculizer)</button>
+    <button data-m="oculizer">Pure Oculizer (Mel + K-Means)</button>
+    <button data-m="classic">Classic FSM (v1.0)</button>
+  </div>
+  <div class="oc-box" id="oc-panel">
+    <div class="rh" style="margin-bottom:6px">
+      <span style="font-weight:600;font-size:.82rem">Oculizer 2D PCA Scene Clusters</span>
+      <span class="mu" id="oc-meta">Waiting for audio or Test Mode...</span>
+    </div>
+    <canvas id="oc-map"></canvas>
+    <div class="g" style="margin-bottom:8px">
+      <div class="ch"><div class="rh"><span>Scene Clusters (K)</span><span class="v" id="oc-kv">5</span></div><input id="oc-k" type="range" min="3" max="8" value="5"></div>
+      <div class="ch"><div class="rh"><span>Mel Reactivity</span><span class="v" id="oc-rv">72%</span></div><input id="oc-r" type="range" min="10" max="100" value="72"></div>
+    </div>
+    <div class="r">
+      <button id="oc-adapt" class="on" style="padding:5px 10px;font-size:.76rem">Online Adapt: ON</button>
+      <button id="oc-recl" class="pr" style="padding:5px 10px;font-size:.76rem">Re-Cluster (K-Means++)</button>
+      <button id="oc-rst" style="padding:5px 10px;font-size:.76rem">Reset Clusters</button>
     </div>
   </div>
   <div class="cat">Lighting Personality</div>
@@ -212,8 +238,9 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
 </div>
 
 <div class="c">
-  <details><summary><span>Firmware Update (OTA)</span><span class="mu">Upload .bin</span></summary>
+  <details><summary><span>Firmware Update (OTA)</span><span class="mu" id="ota-ver">Upload .bin</span></summary>
   <div class="sb">
+    <div class="mu" style="margin-bottom:8px">Archived binaries live in <code>firmware/</code> (e.g. drop <code>esp32-dmx-v1.0.0.bin</code> here to revert).</div>
     <div class="dz" id="odz"><div style="font-weight:600">Drop firmware.bin here or click</div><div class="mu" id="onm">No file selected</div><input id="oin" type="file" accept=".bin" hidden></div>
     <button type="button" class="pr" id="oub" disabled>Upload &amp; Flash</button>
     <div class="bg" id="obw" hidden><div class="bf" id="obf"></div></div>
@@ -233,6 +260,7 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
 </div>
 </div>
 
+<script src="oculizer_engine.js"></script>
 <script src="dj_director.js"></script>
 <script>
 const $=id=>document.getElementById(id),N=8,now=()=>performance.now();
@@ -436,9 +464,11 @@ class Band{
     return f;
   }
 }
-let actx,inNode,mp3Src,delayN,stream=null,streamSrc=null,srcKind=null,starting=false,mp3Url=null;
+let actx,inNode,fftAn,freqBuf,mp3Src,delayN,stream=null,streamSrc=null,srcKind=null,starting=false,mp3Url=null;
 let bands=[],lastF=0,kt=[],bpm=0,conf=0,period=0,lastBeat=0,lastReal=0,accF=0,accS=0,lastAud=0,vizRaf=0;
 let songRefDb=-14; // slow 25s song-level loudness reference (preserves quiet intro vs drop!)
+let vizMode=localStorage.getItem('dmx_viz')||'mel';
+const melAn=new OculizerEngine.MelSpectralAnalyzer();
 const mau=$('mau');
 
 async function initAudio(){
@@ -446,6 +476,8 @@ async function initAudio(){
   if(actx.state==='suspended')await actx.resume();
   if(inNode)return;
   inNode=actx.createGain();
+  fftAn=actx.createAnalyser();fftAn.fftSize=2048;fftAn.smoothingTimeConstant=0.25;
+  inNode.connect(fftAn);freqBuf=new Float32Array(fftAn.frequencyBinCount);
   const mk=(t,f,q)=>{const n=actx.createBiquadFilter();n.type=t;n.frequency.value=f;n.Q.value=q;inNode.connect(n);return n;};
   const fl=[mk('lowpass',130,.8),mk('bandpass',2200,.9),mk('highpass',6000,.7),mk('bandpass',650,.7),inNode];
   const sink=actx.createGain();sink.gain.value=0;sink.connect(actx.destination);
@@ -467,7 +499,7 @@ async function initAudio(){
   mp3Src.connect(inNode);mp3Src.connect(delayN);delayN.connect(actx.destination);
 }
 
-function resetDet(){bands=BANDS.map(c=>new Band(c));kt=[];bpm=conf=period=lastBeat=lastReal=0;lastF=0;songRefDb=-14;$('bpm').textContent='-- BPM';}
+function resetDet(){bands=BANDS.map(c=>new Band(c));melAn.reset();kt=[];bpm=conf=period=lastBeat=lastReal=0;lastF=0;songRefDb=-14;$('bpm').textContent='-- BPM';}
 const lv=i=>Math.round(bands[i].lvl*255);
 function onFrame(e){
   if(!srcKind)return;
@@ -481,8 +513,14 @@ function onFrame(e){
     if(t>=nx+20&&t-lastReal<period*6&&t-lastBeat<period*2.2){lastBeat=nx;fl|=1;st=.5;bands[0].hitT=t;}
   }
   if(fl&1){$('bdt').classList.add('h');setTimeout(()=>$('bdt').classList.remove('h'),90);}
+  // Extract 24-band Mel-FFT + MFCCs + spectral features when Auto DJ or Mel visualizer is active
+  let mf=null;
+  if(fftAn&&freqBuf&&(vizMode==='mel'||(typeof dj!=='undefined'&&dj.settings.enabled))){
+    fftAn.getFloatFrequencyData(freqBuf);
+    mf=melAn.extractFromFreqDb(freqBuf,actx.sampleRate,songRefDb);
+  }
   if(typeof dj!=='undefined'&&dj.settings.enabled&&!dj.sim.active){
-    djFeedAudio(t,dt,fl,st,e[4]||0,e[5]||0);
+    djFeedAudio(t,dt,fl,st,e[4]||0,e[5]||0,mf);
     return;
   }
   accF|=fl;accS=Math.max(accS,st);
@@ -499,13 +537,41 @@ function onKick(t){
   }
 }
 
-/* visualizer */
+/* visualizer (24-Band Mel FFT or 4-Band Beats) */
 const cv=$('viz'),cx=cv.getContext('2d'),VN=['KICK','SNARE','HAT','MID'],VC=['#ff4f64','#ffd000','#4fd1ff','#a855f7'];
-function sizeViz(){const d=devicePixelRatio||1;cv.width=cv.clientWidth*d;cv.height=72*d;}
-function drawViz(){
-  vizRaf=srcKind?requestAnimationFrame(drawViz):0;
-  const W=cv.width,H=cv.height,d=devicePixelRatio||1,t=now(),cw=W/4,top=6*d,bh=H-24*d;
-  cx.clearRect(0,0,W,H);cx.font=`600 ${10*d}px sans-serif`;
+function updateVizBtn(){$('vizt').textContent=vizMode==='mel'?'Viz: 24-Band Mel':'Viz: 4-Band Beats';}
+$('vizt').onclick=()=>{vizMode=vizMode==='mel'?'bands':'mel';localStorage.setItem('dmx_viz',vizMode);updateVizBtn();drawVizOnce();};
+updateVizBtn();
+function sizeViz(){
+  const d=devicePixelRatio||1;
+  cv.width=Math.max(1,cv.clientWidth*d);cv.height=72*d;
+  const mc=$('oc-map');if(mc&&mc.clientWidth>0){mc.width=mc.clientWidth*d;mc.height=126*d;}
+}
+function drawVizOnce(){
+  const W=cv.width,H=cv.height,d=devicePixelRatio||1,t=now();
+  if(!W||!H)return;
+  cx.clearRect(0,0,W,H);
+  const simActive=typeof dj!=='undefined'&&dj.sim.active&&dj.simMel;
+  if(vizMode==='mel'){
+    const mf=simActive?dj.simMel.last:melAn.last;
+    const mel=mf.mel,n=mel.length,pad=6*d,top=6*d,bh=H-22*d,bw=(W-pad*2)/n;
+    for(let i=0;i<n;i++){
+      const v=mel[i]||0,h=Math.max(2*d,bh*v),x=pad+i*bw+1.5*d,w=Math.max(2*d,bw-3*d);
+      const hue=225-(i/(n-1))*220; // deep blue -> cyan -> green -> amber -> crimson
+      cx.fillStyle='#192030';cx.fillRect(x,top,w,bh);
+      cx.fillStyle=`hsl(${hue|0},90%,${48+v*18|0}%)`;
+      cx.fillRect(x,top+bh-h,w,h);
+    }
+    // Live spectral centroid marker
+    const cxPos=pad+(W-pad*2)*(mf.centroid||0.35);
+    cx.strokeStyle='#ffffffcc';cx.lineWidth=1.5*d;
+    cx.beginPath();cx.moveTo(cxPos,top);cx.lineTo(cxPos,top+bh);cx.stroke();
+    cx.font=`600 ${9.5*d}px sans-serif`;cx.fillStyle='#8b94ab';
+    cx.fillText(`MEL 40Hz–14kHz  ·  Centroid ${(mf.centroid*100|0)}%  ·  Flatness ${(mf.flatness*100|0)}%  ·  Flux ${(mf.spectralFlux*100|0)}%`,pad,H-5*d);
+    return;
+  }
+  const cw=W/4,top=6*d,bh=H-24*d;
+  cx.font=`600 ${10*d}px sans-serif`;
   for(let i=0;i<4;i++){
     const b=bands[i];if(!b)continue;
     const x=i*cw+6*d,w=cw-12*d,hit=t-b.hitT<120,h=bh*b.lvl;
@@ -514,7 +580,12 @@ function drawViz(){
     cx.fillStyle=hit?'#fff':'#8b94ab';cx.fillText(VN[i],x,H-6*d);
   }
 }
-addEventListener('resize',sizeViz);
+function drawViz(){
+  const need=srcKind||(typeof dj!=='undefined'&&dj.sim.active);
+  vizRaf=need?requestAnimationFrame(drawViz):0;
+  drawVizOnce();
+}
+addEventListener('resize',()=>{sizeViz();drawVizOnce();if(typeof dj!=='undefined'&&dj.lastCluster)drawOculizerMap(dj.lastCluster);});
 
 const sendCfg=()=>tx([2,+$('bm').value,+$('bdc').value,Math.round($('bgl').value*2.55)]);
 const sendCfgT=throttle(sendCfg,60);
@@ -619,6 +690,7 @@ $('oub').onclick=()=>{
 async function loadState(){
   try{
     const d=await(await fetch(API()+'/api/dmx')).json();
+    if(d.ver){$('fwv').textContent='v'+d.ver;$('ota-ver').textContent='Running v'+d.ver+' · Upload .bin';}
     if(d.names)FXN=d.names.split(',');
     if(Array.isArray(d.c))for(let i=0;i<N;i++)S.ch[i]=d.c[i]??0;
     if(d.fx)S.fx=d.fx==='beat'?'none':d.fx;if(d.sp)S.sp=d.sp;httpOk=true;
@@ -670,7 +742,7 @@ const dj=new DJDirector.LightingDirector({
 });
 let djLastAudioMs=0,djLastUiMs=0;
 
-function djFeedAudio(t,dt,fl,st,fullRms,fullPeak){
+function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf){
   djLastAudioMs=t;
   const fullDb=20*Math.log10(fullRms+1e-7);
   const peakDb=20*Math.log10(fullPeak+1e-7);
@@ -693,6 +765,12 @@ function djFeedAudio(t,dt,fl,st,fullRms,fullPeak){
 
   const res=dj.step({
     energy,bass,mid,high,flux,brightness,punch,
+    centroid:mf?mf.centroid:undefined,
+    rolloff:mf?mf.rolloff:undefined,
+    flatness:mf?mf.flatness:undefined,
+    spectralFlux:mf?mf.spectralFlux:undefined,
+    mfcc1:mf?(mf.mfcc[1]||0):undefined,
+    mfcc2:mf?(mf.mfcc[2]||0):undefined,
     beat:!!(fl&1),snare:!!(fl&2),hat:!!(fl&4),
     beatStrength:st,beatConfidence:conf,bpm,
     audioActive:fullDb>-64,timestamp:t
@@ -700,20 +778,70 @@ function djFeedAudio(t,dt,fl,st,fullRms,fullPeak){
   djRenderTelemetry(res,t);
 }
 
+function drawOculizerMap(cl){
+  const mc=$('oc-map');
+  if(!mc||mc.offsetParent===null||!cl)return;
+  const d=devicePixelRatio||1;
+  if(mc.width!==Math.max(1,mc.clientWidth*d)){mc.width=Math.max(1,mc.clientWidth*d);mc.height=126*d;}
+  const W=mc.width,H=mc.height,g=mc.getContext('2d');
+  g.clearRect(0,0,W,H);
+  const px=x=>W*(0.5+x*0.42),py=y=>H*(0.5-y*0.40);
+  // Subtle PCA crosshair grid
+  g.strokeStyle='#1c2436';g.lineWidth=1*d;
+  g.beginPath();g.moveTo(W*0.5,8*d);g.lineTo(W*0.5,H-8*d);g.moveTo(10*d,H*0.5);g.lineTo(W-10*d,H*0.5);g.stroke();
+  g.font=`500 ${8.5*d}px sans-serif`;g.fillStyle='#596580';
+  g.fillText('PC1 (Energy / Bass) →',W-118*d,H-5*d);
+  g.fillText('↑ PC2 (Timbre / Bright)',8*d,12*d);
+  // Historical projected points
+  const pts=dj.clusterer?dj.clusterer.getRecentProjectedPoints(95):[];
+  for(let i=0;i<pts.length;i++){
+    const pt=pts[i],cc=OculizerEngine.CLUSTER_COLORS[pt.c%OculizerEngine.CLUSTER_COLORS.length];
+    g.fillStyle=cc+'48';
+    g.beginPath();g.arc(px(pt.x),py(pt.y),2.6*d,0,Math.PI*2);g.fill();
+  }
+  // Cluster centroids
+  for(let i=0;i<cl.clusters.length;i++){
+    const c=cl.clusters[i],x=px(c.proj[0]),y=py(c.proj[1]),act=c.id===cl.clusterId;
+    if(act){
+      g.strokeStyle='#ffffffcc';g.lineWidth=2*d;
+      g.beginPath();g.arc(x,y,10*d,0,Math.PI*2);g.stroke();
+    }
+    g.fillStyle=c.uiColor;
+    g.beginPath();g.arc(x,y,(act?6.5:5)*d,0,Math.PI*2);g.fill();
+    g.font=`700 ${9*d}px sans-serif`;g.fillStyle=act?'#ffffff':'#b8c7e8';
+    g.fillText(`C${c.id} ${c.label.split(' ')[0]}`,x+9*d,y+3*d);
+  }
+  // Live audio cursor
+  const cxp=px(cl.curProj[0]),cyp=py(cl.curProj[1]);
+  g.strokeStyle='#ffffff';g.lineWidth=1.5*d;
+  g.beginPath();g.arc(cxp,cyp,4.5*d,0,Math.PI*2);g.stroke();
+  g.fillStyle='#ffffff';
+  g.beginPath();g.arc(cxp,cyp,2*d,0,Math.PI*2);g.fill();
+}
+
 function djRenderTelemetry(res,t){
   if(t-djLastUiMs<90)return;
   djLastUiMs=t;
-  const a=res.analysis,o=res.output;
+  const a=res.analysis,o=res.output,cl=res.cluster;
   const stEl=$('dj-state');
   stEl.textContent=a.state.replace('_','-');
   stEl.className='pill st-'+a.state;
   $('dj-fx').textContent=o.primaryEffect;
   $('dj-swatch').style.background=`rgb(${o.r*o.brightness|0},${o.g*o.brightness|0},${o.b*o.brightness|0})`;
+  if(cl){
+    const cp=$('oc-pill');
+    cp.textContent=`C${cl.clusterId} · ${cl.clusterLabel} ${(cl.confidence*100|0)}%`;
+    cp.style.borderColor=cl.clusterColor;cp.style.color=cl.clusterColor;
+    $('oc-meta').textContent=`Active: C${cl.clusterId} (${cl.clusterLabel}) · Samples: ${cl.bufferCount}/240`;
+    if(dj.settings.engineMode!=='classic')drawOculizerMap(cl);
+  }
   const dbg=$('dj-dbg');
   if(dbg&&dbg.offsetParent!==null){
     const tr=a.energyTrend>0.03?'RISING':(a.energyTrend<-0.03?'FALLING':'STABLE');
+    const clLine=cl?`Cluster: C${cl.clusterId} ${cl.clusterLabel} (${(cl.confidence*100).toFixed(0)}%)  |  Centroid: ${(a.frame.centroid*100).toFixed(0)}%  Rolloff: ${(a.frame.rolloff*100).toFixed(0)}%  Flat: ${(a.frame.flatness*100).toFixed(0)}%  MFCC1: ${a.frame.mfcc1.toFixed(2)}\n`:'';
     dbg.textContent=
-      `State: ${a.state} (${(a.timeInStateMs/1000).toFixed(1)}s)  |  Mode: ${dj.sim.active?'SIM ('+dj.sim.key+')':(srcKind||'No Audio')}\n`+
+      `Engine: ${dj.settings.engineMode.toUpperCase()}  |  State: ${a.state} (${(a.timeInStateMs/1000).toFixed(1)}s)  |  Mode: ${dj.sim.active?'SIM ('+dj.sim.key+')':(srcKind||'No Audio')}\n`+
+      clLine+
       `Energy: ${(a.smoothEnergy*100).toFixed(0)}%  Bass: ${(a.smoothBass*100).toFixed(0)}%  Flux: ${(a.smoothFlux*100).toFixed(0)}%  Punch: ${(a.smoothPunch*100).toFixed(0)}%  Bright: ${(a.smoothBrightness*100).toFixed(0)}%\n`+
       `Trend: ${tr} (${a.energyTrend.toFixed(2)})  BuildUp: ${(a.buildupScore*100).toFixed(0)}%  BeatRate: ${a.beatRate.toFixed(2)}/s  BPM: ${a.frame.bpm||'--'}\n`+
       `Output RGB: (${o.r}, ${o.g}, ${o.b})  Bright: ${(o.brightness*100).toFixed(0)}%  Strobe: ${o.strobe}  Effects: ${o.activeEffects.join(', ')||'None'}\n`+
@@ -728,6 +856,13 @@ function djSyncUi(){
   $('dj-mo').classList.toggle('on',s.manualOverride.active);
   $('dj-mo').textContent=s.manualOverride.active?'Manual Override: ON':'Manual Override: OFF';
   $('dj-resume').hidden=!(s.enabled&&s.manualOverride.active);
+  document.querySelectorAll('#dj-eng button').forEach(b=>b.classList.toggle('on',b.dataset.m===s.engineMode));
+  $('oc-panel').hidden=s.engineMode==='classic';
+  $('oc-pill').hidden=s.engineMode==='classic';
+  $('oc-k').value=s.oculizer.clusters;$('oc-kv').textContent=s.oculizer.clusters;
+  $('oc-r').value=Math.round(s.oculizer.melReactivity*100);$('oc-rv').textContent=Math.round(s.oculizer.melReactivity*100)+'%';
+  $('oc-adapt').classList.toggle('on',!!s.oculizer.adapt);
+  $('oc-adapt').textContent=s.oculizer.adapt?'Online Adapt: ON':'Online Adapt: OFF';
   document.querySelectorAll('#dj-pers button').forEach(b=>b.classList.toggle('on',b.dataset.p===s.personality));
   $('dj-int').value=Math.round(s.intensity*100);$('dj-intv').textContent=Math.round(s.intensity*100)+'%';
   $('dj-pal').value=s.paletteMode;$('dj-cust').hidden=s.paletteMode!=='custom';
@@ -768,6 +903,24 @@ $('dj-mo').onclick=()=>{
 };
 $('dj-resume').onclick=()=>{dj.settings.manualOverride.active=false;djSyncUi();};
 
+document.querySelectorAll('#dj-eng button').forEach(b=>b.onclick=()=>{
+  dj.settings.engineMode=b.dataset.m;dj.settings.save();djSyncUi();
+  if(dj.settings.engineMode!=='classic'){sizeViz();if(dj.lastCluster)drawOculizerMap(dj.lastCluster);}
+});
+$('oc-k').oninput=()=>{dj.setClusterCount(+$('oc-k').value,now());djSyncUi();if(dj.lastCluster)drawOculizerMap(dj.lastCluster);};
+$('oc-r').oninput=()=>{dj.settings.oculizer.melReactivity=+$('oc-r').value/100;dj.settings.save();djSyncUi();};
+$('oc-adapt').onclick=()=>{dj.settings.oculizer.adapt=!dj.settings.oculizer.adapt;dj.settings.save();djSyncUi();};
+$('oc-recl').onclick=()=>{
+  const ok=dj.recluster(now());
+  $('oc-meta').textContent=ok?`Re-clustered ${dj.settings.oculizer.clusters} scenes via K-Means++!`:'Need more audio samples (play ~4s first)';
+  if(ok&&dj.lastCluster)drawOculizerMap(dj.lastCluster);
+};
+$('oc-rst').onclick=()=>{
+  dj.resetClusters(now());
+  $('oc-meta').textContent='Clusters reset to acoustic archetypes.';
+  if(dj.clusterer)drawOculizerMap({clusterId:0,clusterLabel:dj.clusterer.clusters[0].label,clusterColor:dj.clusterer.clusters[0].uiColor,clusters:dj.clusterer.clusters,curProj:[0,0],bufferCount:0,confidence:0.5});
+};
+
 document.querySelectorAll('#dj-pers button').forEach(b=>b.onclick=()=>{dj.settings.personality=b.dataset.p;dj.settings.save();djSyncUi();});
 $('dj-int').oninput=()=>{dj.settings.intensity=+$('dj-int').value/100;dj.settings.save();djSyncUi();};
 $('dj-pal').onchange=()=>{dj.settings.paletteMode=$('dj-pal').value;dj.settings.save();djSyncUi();};
@@ -791,7 +944,7 @@ Object.entries(DJDirector.TEST_SCENARIOS).forEach(([k,sc])=>{
   b.onclick=()=>{
     clearBlackoutState();
     if(dj.sim.active&&!dj.sim.journey&&dj.sim.key===k){dj.stopScenario();}
-    else{dj.startScenario(k,now());}
+    else{dj.startScenario(k,now());sizeViz();if(!vizRaf)vizRaf=requestAnimationFrame(drawViz);}
     djSyncUi();
   };
   $('dj-scens').appendChild(b);
@@ -799,7 +952,7 @@ Object.entries(DJDirector.TEST_SCENARIOS).forEach(([k,sc])=>{
 $('dj-journey').onclick=()=>{
   clearBlackoutState();
   if(dj.sim.active&&dj.sim.journey)dj.stopScenario();
-  else{dj.reset(now());dj.startScenario('journey',now());}
+  else{dj.reset(now());dj.startScenario('journey',now());sizeViz();if(!vizRaf)vizRaf=requestAnimationFrame(drawViz);}
   djSyncUi();
 };
 $('dj-sim-stop').onclick=()=>{dj.stopScenario();djSyncUi();};
@@ -818,7 +971,9 @@ setInterval(()=>{
 },33);
 
 djSyncUi();
-renderFx();renSc();ui();badge();loadState();loadWifi();wsConnect();
+renderFx();renSc();ui();badge();sizeViz();drawVizOnce();
+if(dj.clusterer)drawOculizerMap({clusterId:0,clusterLabel:dj.clusterer.clusters[0].label,clusterColor:dj.clusterer.clusters[0].uiColor,clusters:dj.clusterer.clusters,curProj:[0,0],bufferCount:0,confidence:0.5});
+loadState();loadWifi();wsConnect();
 </script>
 </body>
 </html>

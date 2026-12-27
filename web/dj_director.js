@@ -121,10 +121,16 @@
     constructor(storage) {
       this.storage = storage || null;
       this.enabled = false;
+      this.engineMode = 'hybrid'; // hybrid | oculizer | classic
       this.personality = 'balanced';
       this.intensity = 0.85;
       this.paletteMode = 'auto'; // auto | cool | warm | purple | custom
       this.customColors = ['#ff1a66', '#6622ff', '#00ccff'];
+      this.oculizer = {
+        clusters: 5,
+        adapt: true,
+        melReactivity: 0.72
+      };
       this.effects = {
         bassPulse: true,
         impactFlash: true,
@@ -163,10 +169,12 @@
         const raw = this.storage.getItem('dmx_dj_settings');
         if (!raw) return;
         const d = JSON.parse(raw);
+        if (typeof d.engineMode === 'string' && (d.engineMode === 'hybrid' || d.engineMode === 'oculizer' || d.engineMode === 'classic')) this.engineMode = d.engineMode;
         if (typeof d.personality === 'string' && PERSONALITIES[d.personality]) this.personality = d.personality;
         if (typeof d.intensity === 'number') this.intensity = clamp(d.intensity, 0.05, 1);
         if (typeof d.paletteMode === 'string') this.paletteMode = d.paletteMode;
         if (Array.isArray(d.customColors) && d.customColors.length === 3) this.customColors = d.customColors;
+        if (d.oculizer) Object.assign(this.oculizer, d.oculizer);
         if (d.effects) Object.assign(this.effects, d.effects);
         if (d.advanced) Object.assign(this.advanced, d.advanced);
       } catch (e) {}
@@ -176,10 +184,12 @@
       if (!this.storage) return;
       try {
         this.storage.setItem('dmx_dj_settings', JSON.stringify({
+          engineMode: this.engineMode,
           personality: this.personality,
           intensity: this.intensity,
           paletteMode: this.paletteMode,
           customColors: this.customColors,
+          oculizer: this.oculizer,
           effects: this.effects,
           advanced: this.advanced
         }));
@@ -198,11 +208,15 @@
       this.rng = makeRng(seed || 1337);
     }
 
-    getPalette(state) {
+    getPalette(state, clusterProfile) {
       const mode = this.settings.paletteMode;
       if (mode === 'custom') return this.settings.customColors.map(hexToRgb);
       if (mode !== 'auto' && OVERRIDE_PALETTES[mode]) return OVERRIDE_PALETTES[mode];
       const p = this.settings.getPersonality();
+      if (clusterProfile && clusterProfile.palette && this.settings.engineMode !== 'classic') {
+        if (p.paletteBias === 'cool' && state === 'AMBIENT') return OVERRIDE_PALETTES.cool;
+        return clusterProfile.palette;
+      }
       if (p.paletteBias === 'cool' && (state === 'AMBIENT' || state === 'GROOVE')) {
         return OVERRIDE_PALETTES.cool;
       }
@@ -221,8 +235,8 @@
       return o;
     }
 
-    samplePalette(state, phase, out) {
-      const pal = this.getPalette(state);
+    samplePalette(state, phase, out, clusterProfile) {
+      const pal = this.getPalette(state, clusterProfile);
       const n = pal.length;
       const p = ((phase % n) + n) % n;
       const i1 = Math.floor(p);
@@ -230,8 +244,8 @@
       return this.interpolate(pal[i1], pal[i2], p - i1, out);
     }
 
-    pickAccentColor(state, avoidIndex) {
-      const pal = this.getPalette(state);
+    pickAccentColor(state, avoidIndex, clusterProfile) {
+      const pal = this.getPalette(state, clusterProfile);
       if (pal.length <= 1) return { color: pal[0], index: 0 };
       let idx = Math.floor(this.rng() * pal.length);
       if (idx === avoidIndex) idx = (idx + 1) % pal.length;
@@ -287,13 +301,22 @@
       const brightness = raw.brightness != null
         ? clamp(Number(raw.brightness), 0, 1)
         : (sumBands > 0.01 ? clamp((high * 0.7 + mid * 0.3) / sumBands, 0, 1) : 0.4);
+      const fluxRaw = raw.flux != null ? clamp(Number(raw.flux), 0, 1) : 0;
+      const melFlux = raw.spectralFlux != null ? clamp(Number(raw.spectralFlux), 0, 1) : fluxRaw;
+      const centroid = raw.centroid != null ? clamp(Number(raw.centroid), 0, 1) : brightness;
       return {
         energy,
         bass,
         mid,
         high,
-        flux: raw.flux != null ? clamp(Number(raw.flux), 0, 1) : 0,
-        brightness,
+        flux: clamp(fluxRaw * 0.55 + melFlux * 0.45, 0, 1),
+        spectralFlux: melFlux,
+        centroid,
+        rolloff: raw.rolloff != null ? clamp(Number(raw.rolloff), 0, 1) : clamp(centroid + 0.15, 0, 1),
+        flatness: raw.flatness != null ? clamp(Number(raw.flatness), 0, 1) : 0.25,
+        mfcc1: raw.mfcc1 != null ? clamp(Number(raw.mfcc1), -1, 1) : 0,
+        mfcc2: raw.mfcc2 != null ? clamp(Number(raw.mfcc2), -1, 1) : 0,
+        brightness: raw.centroid != null ? clamp(brightness * 0.45 + centroid * 0.55, 0, 1) : brightness,
         punch: raw.punch != null ? clamp(Number(raw.punch), 0, 1) : (raw.beat ? 0.65 : 0.2),
         beat: Boolean(raw.beat),
         snare: Boolean(raw.snare),
@@ -369,9 +392,9 @@
         ((f.beat && f.beatStrength > 0.62 && f.bass > 0.56 && (energyJump > 0.09 || f.punch > 0.58 || this.state === 'BUILD_UP')) ||
          (energyJump > 0.22 && f.bass > 0.60));
 
-      // Vocal / pad passage detector (mid active, bass & rhythmic punch absent)
+      // Vocal / pad passage detector (mid active, bass & rhythmic punch absent, tonal flatness low)
       const isVocalBreakdown =
-        this.smoothBass < 0.16 && this.smoothPunch < 0.28 && this.beatRate < 0.22 && this.smoothMid > 0.18;
+        this.smoothBass < 0.16 && this.smoothPunch < 0.28 && this.beatRate < 0.22 && this.smoothMid > 0.18 && f.flatness < 0.48;
 
       // Pre-drop anticipation dip detection during sustained build-up
       const anticipationDip =
@@ -636,8 +659,8 @@
     }
 
     // Effect 9: Controlled palette-constrained accent
-    triggerAccent(state, nowMs, durMs) {
-      const pick = this.palettes.pickAccentColor(state, this.accent.index);
+    triggerAccent(state, nowMs, durMs, clusterProfile) {
+      const pick = this.palettes.pickAccentColor(state, this.accent.index, clusterProfile);
       this.accent.color = pick.color;
       this.accent.index = pick.index;
       this.accent.endMs = nowMs + (durMs || 1800);
@@ -680,7 +703,7 @@
       let baseColor = this.fade.current;
       if (this.settings.effects.colorMorph && plan.morphSpeed > 0 && nowMs >= this.accent.endMs) {
         this.morphPhase += (dt / 1000) * plan.morphSpeed;
-        const morphed = this.palettes.samplePalette(plan.state, this.morphPhase);
+        const morphed = this.palettes.samplePalette(plan.state, this.morphPhase, null, plan.clusterProfile);
         this.setTargetColor(morphed, nowMs, plan.transitionMs);
         activeList.push('Color Morph');
       } else if (nowMs < this.accent.endMs) {
@@ -822,7 +845,14 @@
       this.analyzer = new MusicStateAnalyzer(this.settings);
       this.effects = new EffectEngine(this.settings, this.palettes);
       this.output = new LightingOutputController(opts.onOutput);
+      const Oc = root.OculizerEngine || (typeof require === 'function' ? null : null);
+      this.clusterer = Oc ? new Oc.OnlineSceneClusterer({
+        k: this.settings.oculizer.clusters,
+        adaptEnabled: this.settings.oculizer.adapt
+      }) : null;
+      this.simMel = Oc ? new Oc.MelSpectralAnalyzer() : null;
       this.lastAnalysis = null;
+      this.lastCluster = null;
       this.lastBeatAccentMs = 0;
       this.lastAmbientBlackoutMs = 0;
       this.preDropBlackoutDone = false;
@@ -833,9 +863,26 @@
       this.palettes.resetSeed(1337);
       this.analyzer.reset(nowMs || 0);
       this.effects.reset(nowMs || 0);
+      if (this.clusterer) this.clusterer.reset(nowMs || 0);
+      if (this.simMel) this.simMel.reset();
+      this.lastCluster = null;
       this.lastBeatAccentMs = nowMs || 0;
       this.lastAmbientBlackoutMs = nowMs || 0;
       this.preDropBlackoutDone = false;
+    }
+
+    recluster(nowMs) {
+      return this.clusterer ? this.clusterer.recluster(nowMs) : false;
+    }
+
+    resetClusters(nowMs) {
+      if (this.clusterer) this.clusterer.reset(nowMs || 0);
+    }
+
+    setClusterCount(k, nowMs) {
+      this.settings.oculizer.clusters = clamp(Math.round(k), 3, 8);
+      if (this.clusterer) this.clusterer.setK(this.settings.oculizer.clusters, nowMs);
+      this.settings.save();
     }
 
     startScenario(key, nowMs) {
@@ -887,7 +934,7 @@
           beatStrength = clamp(bass + 0.2, 0.35, 1.0);
         }
       }
-      return {
+      const baseFrame = {
         energy: clamp(energy + (beat ? 0.12 : 0), 0, 1),
         bass: clamp(bass + (beat ? 0.16 : 0), 0, 1),
         mid: cur.mid,
@@ -900,6 +947,17 @@
         audioActive: energy > 0.02,
         timestamp: nowMs
       };
+      if (this.simMel) {
+        const mf = this.simMel.synthesizeFromSim(baseFrame, nowMs / 1000);
+        baseFrame.centroid = mf.centroid;
+        baseFrame.rolloff = mf.rolloff;
+        baseFrame.flatness = mf.flatness;
+        baseFrame.spectralFlux = mf.spectralFlux;
+        baseFrame.flux = mf.spectralFlux;
+        baseFrame.mfcc1 = mf.mfcc[1] || 0;
+        baseFrame.mfcc2 = mf.mfcc[2] || 0;
+      }
+      return baseFrame;
     }
 
     step(rawFrame) {
@@ -909,13 +967,38 @@
       const p = this.settings.getPersonality();
       const transMs = this.settings.advanced.transitionMs * p.transitionScale;
 
-      // React to state transitions intentionally
-      if (a.stateChanged) {
-        this._onStateEnter(a, now, p, transMs);
+      // Update Oculizer online PCA + K-Means scene clusterer
+      let cl = null;
+      if (this.clusterer) {
+        this.clusterer.adaptEnabled = !!this.settings.oculizer.adapt;
+        cl = this.clusterer.update(a.frame, now);
+        this.lastCluster = cl;
+      }
+      const useCluster = cl && this.settings.engineMode !== 'classic';
+      const clusterProfile = useCluster ? cl.profile : null;
+
+      // React to state transitions or learned scene-cluster shifts
+      if (this.settings.engineMode === 'oculizer' && cl) {
+        if (cl.clusterChanged) {
+          const pal = this.palettes.getPalette(a.state, clusterProfile);
+          this.effects.setTargetColor(pal[0], now, Math.min(900, transMs * 0.55));
+          if (a.isStrongImpact && this.settings.personality !== 'chill') {
+            this.effects.triggerImpactFlash(now, [255, 255, 255], this.settings.advanced.flashDurationMs);
+          }
+        }
+      } else {
+        if (a.stateChanged) {
+          this._onStateEnter(a, now, p, transMs, clusterProfile);
+        } else if (useCluster && cl.clusterChanged && a.state !== 'BUILD_UP') {
+          const pal = this.palettes.getPalette(a.state, clusterProfile);
+          this.effects.setTargetColor(pal[0], now, Math.min(1200, transMs * 0.7));
+        }
       }
 
-      // Build choreography plan for current state
-      const plan = this._choreograph(a, now, p, transMs);
+      // Build choreography plan (Pure Oculizer vs. Hybrid/Classic FSM)
+      const plan = (this.settings.engineMode === 'oculizer' && cl)
+        ? this._choreographOculizer(a, cl, now, p, transMs)
+        : this._choreograph(a, now, p, transMs, clusterProfile);
 
       // Resolve prioritized effects
       const out = this.effects.resolve(now, a.dt, plan);
@@ -925,11 +1008,11 @@
         this.output.emit(out, now);
       }
 
-      return { analysis: a, output: out };
+      return { analysis: a, cluster: cl, output: out };
     }
 
-    _onStateEnter(a, now, p, transMs) {
-      const pal = this.palettes.getPalette(a.state);
+    _onStateEnter(a, now, p, transMs, clusterProfile) {
+      const pal = this.palettes.getPalette(a.state, clusterProfile);
       if (a.state === 'PEAK') {
         // Cancel any pre-drop blackout immediately so the drop hits at 100% with zero lag!
         this.effects.cancelBlackout();
@@ -957,10 +1040,59 @@
       }
     }
 
-    _choreograph(a, now, p, transMs) {
+    // Pure Oculizer choreography: driven by learned K-Means scene cluster + Mel-FFT reactivity
+    _choreographOculizer(a, cl, now, p, transMs) {
+      const f = a.frame;
+      const prof = cl.profile;
+      const react = clamp(this.settings.oculizer.melReactivity, 0.1, 1.0);
+      const silenceFade = a.silenceMs > 1800 ? clamp(1 - (a.silenceMs - 1800) / 3500, 0, 1) : 1;
+
+      // Combine learned cluster intensity profile with live Mel energy & spectral centroid
+      const melEnergy = clamp(a.smoothEnergy * 0.72 + f.spectralFlux * 0.28, 0, 1);
+      const baseB = clamp(
+        lerp(0.10, (0.14 + melEnergy * 0.68) * prof.brightScale, react) * p.brightScale * silenceFade,
+        silenceFade < 0.05 ? 0 : p.minBright,
+        0.86
+      );
+
+      const plan = {
+        state: a.state,
+        clusterProfile: prof,
+        baseBrightness: baseB,
+        breathDepth: (prof.breath && a.smoothEnergy < 0.30 && silenceFade > 0.2) ? 1 : 0,
+        breathMin: clamp(0.05 * p.brightScale, 0.03, 0.14),
+        breathMax: clamp(0.24 * prof.brightScale * p.brightScale, 0.12, 0.34),
+        breathSpeed: 0.10 + f.centroid * 0.06,
+        morphSpeed: (prof.morphSpeed * (0.65 + f.spectralFlux * 1.15 * react)) / p.transitionScale,
+        transitionMs: transMs * lerp(1.1, 0.65, f.spectralFlux),
+        pulseDecayMs: lerp(260, 130, prof.pulseBias),
+        anticipationDim: 1.0
+      };
+
+      if (f.beat && silenceFade > 0.5) {
+        const pwr = (0.35 + f.bass * 0.60) * prof.pulseBias * p.pulseScale;
+        this.effects.triggerBassPulse(pwr);
+        if (now - this.lastBeatAccentMs > (2600 - prof.pulseBias * 900) * p.transitionScale && f.beatStrength > 0.45) {
+          this.lastBeatAccentMs = now;
+          this.effects.triggerAccent(a.state, now, 1400, prof);
+        }
+      }
+      if ((a.isStrongImpact || (f.snare && f.spectralFlux > 0.48)) && this.settings.personality !== 'chill') {
+        if (f.beatStrength >= p.flashThreshold || f.spectralFlux > 0.65) {
+          this.effects.triggerImpactFlash(now, [255, 252, 248]);
+        }
+      }
+      if (this.settings.effects.strobe && prof.pulseBias >= 0.90 && a.isStrongImpact && f.bass > 0.68) {
+        this.effects.triggerStrobeBurst(now, 240, 205);
+      }
+      return plan;
+    }
+
+    _choreograph(a, now, p, transMs, clusterProfile) {
       const f = a.frame;
       const plan = {
         state: a.state,
+        clusterProfile: clusterProfile || null,
         baseBrightness: 0.15,
         breathDepth: 0,
         breathMin: 0.06,
@@ -999,7 +1131,7 @@
             if (f.bass > 0.45) this.effects.triggerBassPulse((0.45 + f.bass * 0.45) * p.pulseScale);
             if (now - this.lastBeatAccentMs > 2800 * p.transitionScale && f.beatStrength > 0.48) {
               this.lastBeatAccentMs = now;
-              this.effects.triggerAccent('GROOVE', now, 1800);
+              this.effects.triggerAccent('GROOVE', now, 1800, clusterProfile);
             }
           }
           if (f.snare && this.settings.personality !== 'chill' && f.energy > 0.35) {
@@ -1041,7 +1173,7 @@
             this.effects.triggerBassPulse(clamp((0.70 + f.bass * 0.40) * p.pulseScale, 0.50, 1.0));
             if (now - this.lastBeatAccentMs > 1600 * p.transitionScale && f.beatStrength > 0.52) {
               this.lastBeatAccentMs = now;
-              this.effects.triggerAccent('PEAK', now, 1200);
+              this.effects.triggerAccent('PEAK', now, 1200, clusterProfile);
             }
           }
           if ((a.isStrongImpact || f.snare) && (f.beatStrength >= p.flashThreshold || f.snare)) {
