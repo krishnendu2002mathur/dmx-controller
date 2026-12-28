@@ -153,6 +153,13 @@ To use **System / Tab Audio** on macOS/desktop:
 
 ---
 
+### Light Reaction modes
+With Auto DJ **off**, **Light Reaction** sets how the light follows the beat. **Auto Mix** moves through all seven modes to suit the music, changing about every 16 beats, and uses the full color spectrum. Pick a single mode to stay on it.
+
+When the beat slows down or the music goes quiet, every mode switches to slow fades with no strobe or snare flash. Normal effects return when the beat picks up.
+
+---
+
 ## How to Use the DJ Lighting Director (Step-by-Step Guide)
 
 The **DJ Lighting Director** acts like a virtual lighting operator — it listens to the music's energy, bass, drum rolls, and silence to choose moods, build tension, cut to **blackout right before drops**, and explode with flashes and full-spectrum colors on the drop.

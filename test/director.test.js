@@ -99,3 +99,61 @@ test('ambient blackouts follow each personality\'s blackoutChance', () => {
     assert.ok(Math.abs(rate - p.blackoutChance) < 0.13, `${name}: ${rate.toFixed(2)} vs ${p.blackoutChance}`);
   }
 });
+
+// Drives the analyzer (and Auto Mix) with a steady level and a changing beat
+function beats(sections, hop = 10.67) {
+  const d = director(), mixer = new DJ.BeatMixer(), frames = [];
+  let t = 1000, next = t, n = 0;
+  for (const s of sections) {
+    const t0 = t;
+    while (t < t0 + s.ms) {
+      const bpm = s.bpmEnd ? s.bpm + (s.bpmEnd - s.bpm) * (t - t0) / s.ms : s.bpm;
+      const hit = !!bpm && t >= next;
+      if (hit) { n++; next = t + 60000 / bpm; }
+      const snareOnly = hit && s.rock && n % 2 === 0;
+      const a = d.analyzer.update({
+        energy: 0.5, bass: 0.6, mid: 0.4, high: 0.3, beat: hit && !snareOnly, snare: hit && n % 2 === 0,
+        beatStrength: hit ? 0.9 : 0, punch: 0.5, flux: 0.2, audioActive: true, timestamp: t
+      });
+      mixer.update(a, hit && !snareOnly, t);
+      frames.push({ section: s.name, atMs: t - t0, hit, calm: a.calm, noStrobe: a.noStrobe, mode: mixer.mode, hue: mixer.hue });
+      t += hop;
+    }
+  }
+  return frames;
+}
+const FAST = { name: 'fast', ms: 20000, bpm: 124 };
+
+test('strobe stops at once and slow mode starts within 2.5 s when the beat slows', () => {
+  const f = beats([FAST, { name: 'slow', ms: 12000, bpm: 70 }, { ...FAST, name: 'back' }]);
+  const slow = f.filter(x => x.section === 'slow');
+  // The first hit still arrives on the old beat; every later one is late
+  assert.ok(slow.filter(x => x.hit).slice(1).every(x => x.noStrobe));
+  assert.ok(slow.find(x => x.calm).atMs < 2500);
+  assert.ok(f.find(x => x.section === 'back' && !x.calm).atMs < 2500);
+});
+
+test('a gradual slowdown is detected', () => {
+  const f = beats([FAST, { name: 'ritard', ms: 12000, bpm: 124, bpmEnd: 80 }]);
+  assert.ok(f.find(x => x.section === 'ritard' && x.calm).atMs < 9000);
+});
+
+test('steady and kick/snare beats are never treated as slow', () => {
+  for (const s of [{ ...FAST, ms: 40000 }, { ...FAST, bpm: 120, rock: true }]) {
+    assert.ok(beats([s]).filter(x => x.atMs > 2500).every(x => !x.calm && !x.noStrobe));
+  }
+});
+
+test('no strobe burst while the beat is slow, even when forced', () => {
+  const d = director('aggressive');
+  d.settings.effects.strobe = true;
+  d.effects.slowBeat = true;
+  assert.equal(d.effects.triggerStrobeBurst(99999, 300, 200, true), false);
+});
+
+test('Auto Mix uses all 7 modes and every hue, and only slow modes when calm', () => {
+  const f = beats([{ ...FAST, ms: 90000 }, { name: 'slow', ms: 20000, bpm: 65 }]);
+  assert.equal(new Set(f.map(x => x.mode)).size, 7);
+  assert.equal(new Set(f.map(x => Math.floor(x.hue / 30))).size, 12);
+  assert.ok(f.filter(x => x.calm).every(x => DJ.MIX_POOLS.calm.includes(x.mode)));
+});

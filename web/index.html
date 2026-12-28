@@ -119,6 +119,7 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
   <canvas id="viz"></canvas>
   <div class="g" style="margin-top:9px">
     <div class="fd" style="margin:0"><label for="bm">Light Reaction</label><select id="bm">
+      <option value="7">Auto Mix: all modes, follows the music</option>
       <option value="0">Color Jump on Kick</option>
       <option value="1">Random Color on Kick</option>
       <option value="2">Kick Punch (my color)</option>
@@ -506,7 +507,7 @@ async function initAudio(){
   mp3Src.connect(inNode);mp3Src.connect(delayN);delayN.connect(actx.destination);
 }
 
-function resetDet(){bands=BANDS.map(c=>new Band(c));melAn.reset();kt=[];bpm=conf=period=lastBeat=lastReal=0;lastF=0;songRefDb=-14;$('bpm').textContent='-- BPM';}
+function resetDet(){bands=BANDS.map(c=>new Band(c));melAn.reset();kt=[];bpm=conf=period=lastBeat=lastReal=0;lastF=0;songRefDb=-14;mood.reset(now());mixer.reset(now());slow=mood.calm;$('bpm').textContent='-- BPM';}
 const lv=i=>Math.round(bands[i].lvl*255);
 function onFrame(e){
   if(!srcKind)return;
@@ -530,6 +531,7 @@ function onFrame(e){
     djFeedAudio(t,dt,fl,st,e[4]||0,e[5]||0,mf,pred);
     return;
   }
+  if(moodStep(t,dt,fl,st,e[4]||0,e[5]||0,mf,pred)){fl&=~2;st=Math.min(st,.35);} // no snare flash, and too soft to trigger the drop strobe
   accF|=fl;accS=Math.max(accS,st);
   if(accF||t-lastAud>=25){tx([3,accF,Math.round(accS*255),lv(0),lv(3),lv(2)]);accF=accS=0;lastAud=t;}
 }
@@ -594,7 +596,25 @@ function drawViz(){
 }
 addEventListener('resize',()=>{sizeViz();drawVizOnce();if(typeof dj!=='undefined'&&dj.lastCluster)drawOculizerMap(dj.lastCluster);});
 
-const sendCfg=()=>{if(!boOn)tx([2,+$('bm').value,+$('bdc').value,Math.round($('bgl').value*2.55)]);}; // starting beat mode would undo a blackout
+/* Beat Sync mood: slow or quiet music gets slow fades and no strobe; Auto Mix picks the mode (mood + mixer are created next to dj) */
+let slow=true,mixT=0,mixOn=false;
+const autoMix=()=>$('bm').value==='7';
+const sendCfg=()=>{
+  if(boOn)return; // starting beat mode would undo a blackout
+  if(mixOn&&!autoMix())mixEnd();
+  const d=+$('bdc').value,g=+$('bgl').value;
+  tx([2,autoMix()?mixer.mode:+$('bm').value,slow?Math.max(d,85):d,Math.round((slow?Math.max(g,35):g)*2.55)]);
+  if(srcKind)$('bst').textContent=SRC[srcKind][1]+' \u00b7 '+(autoMix()?$('bm').querySelector(`option[value="${mixer.mode}"]`).textContent.split(/[:(]/)[0].trim():'syncing')+(slow?' \u00b7 slow':'');
+};
+// Auto Mix colors go straight to the light; the user's own color stays in S.ch and is restored here
+function mixEnd(){if(mixOn){mixOn=false;tx([1,0,...S.ch]);}}
+function moodStep(t,dt,fl,st,rms,pk,mf,pred){
+  const a=mood.update(audioFeatures(t,dt,fl,st,rms,pk,mf,pred));
+  const mixed=mixer.update(a,!!(fl&1),t);
+  if(a.calm!==slow||(mixed&&autoMix())){slow=a.calm;sendCfg();}
+  if(autoMix()&&!boOn&&S.fx==='beat'&&t-mixT>=100){mixT=t;mixOn=true;tx([1,0,S.ch[0],...mixer.color(),0,...S.ch.slice(5)]);}
+  return a.noStrobe;
+}
 const sendCfgT=throttle(sendCfg,60);
 const SRC={sys:['srcSys','System audio'],mp3:['srcMp3','MP3'],mic:['srcMic','Microphone']};
 function beginSync(kind){
@@ -607,7 +627,7 @@ function beginSync(kind){
 }
 function stopBeat(silent){
   if(!srcKind)return;
-  const was=srcKind;srcKind=null;
+  const was=srcKind;srcKind=null;mixEnd();
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
   if(streamSrc){try{streamSrc.disconnect()}catch{}streamSrc=null;}
   if(was==='mp3'&&!mau.paused)mau.pause();
@@ -747,10 +767,11 @@ const dj=new DJDirector.LightingDirector({
     const pv=$('dj-swatch');if(pv)pv.style.background=`rgb(${r*br/255|0},${g*br/255|0},${b*br/255|0})`;
   }
 });
+const mood=new DJDirector.MusicStateAnalyzer(dj.settings),mixer=new DJDirector.BeatMixer();
 let djLastAudioMs=0,djLastUiMs=0;
 
-function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf,pred){
-  djLastAudioMs=t;
+// Normalized music features shared by Auto DJ and Beat Sync
+function audioFeatures(t,dt,fl,st,fullRms,fullPeak,mf,pred){
   const fullDb=20*Math.log10(fullRms+1e-7);
   const peakDb=20*Math.log10(fullPeak+1e-7);
   // Slow 25-second song reference preserves real quiet-intro vs drop vs breakdown dynamics
@@ -770,7 +791,7 @@ function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf,pred){
   const crest=Math.max(0,peakDb-fullDb);
   const punch=fullDb>-58?Math.max(0,Math.min(1,(crest-5)/13)):0;
 
-  const res=dj.step({
+  return {
     energy,bass,mid,high,flux,brightness,punch,
     centroid:mf?mf.centroid:undefined,
     rolloff:mf?mf.rolloff:undefined,
@@ -781,8 +802,11 @@ function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf,pred){
     beat:!!(fl&1),beatPredicted:pred,snare:!!(fl&2),hat:!!(fl&4),
     beatStrength:st,beatConfidence:conf,bpm,
     audioActive:fullDb>-64,timestamp:t
-  });
-  djRenderTelemetry(res,t);
+  };
+}
+function djFeedAudio(t,...rest){
+  djLastAudioMs=t;
+  djRenderTelemetry(dj.step(audioFeatures(t,...rest)),t);
 }
 
 function drawOculizerMap(cl){

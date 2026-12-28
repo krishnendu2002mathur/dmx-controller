@@ -103,6 +103,18 @@
   const RHYTHM_PRESENT = 0.8;
   const RHYTHM_STRONG = 1.1;
   const RHYTHM_GAP_MS = 900; // no detected kick/snare for this long = the rhythm has stopped
+  // Slow-beat detection, using intervals between detected kicks/snares
+  const SLOW_HIT_MS = 780;       // slower than ~77 hits/min is always slow
+  const SLOWING_RATIO = 1.2;     // recent hits this much further apart than before = slowing down
+  const SLOWING_MIN_MS = 520;    // ...unless they are still faster than ~115 hits/min
+  const CALM_GAP_MS = 1600;      // no hits at all for this long
+  const CALM_ENTER_MS = 600;
+  const CALM_EXIT_MS = 400;
+
+  function median(list) {
+    const s = list.slice().sort((x, y) => x - y);
+    return s.length ? s[s.length >> 1] : 0;
+  }
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -283,6 +295,11 @@
       this.smoothPunch = 0;
       this.beatRate = 0;       // smoothed rhythm density (kick-equivalents per second)
       this.lastHitMs = nowMs || 0; // last detected (not predicted) kick or snare
+      this.hitGaps = [];           // ms between recent hits, newest last
+      this.slowBeat = false;       // the beat itself is slow or slowing down
+      this.lateHit = false;        // the latest hit came late: no strobe on it
+      this.calm = true;            // slow beat or quiet section: slow effects only, no strobe
+      this.calmSinceMs = nowMs || 0;
       this.energyTrend = 0;    // normalized slope (-1..+1)
       this.buildupScore = 0;   // 0..1 sustained anticipation progress
       this.silenceMs = 0;
@@ -370,7 +387,14 @@
       // Rhythm density in events/sec. Dividing by dt keeps it independent of the frame rate.
       // Beat Lock's predicted beats are excluded: they continue after the real kick has stopped.
       const realBeat = f.beat && !f.beatPredicted;
-      if (realBeat || f.snare) this.lastHitMs = now;
+      if (realBeat || f.snare) {
+        const gap = now - this.lastHitMs;
+        if (gap > 180) { // a kick and snare landing together are one hit
+          if (gap < 2500) this.hitGaps.push(gap);
+          if (this.hitGaps.length > 32) this.hitGaps.shift();
+          this.lastHitMs = now;
+        }
+      }
       const beatImpulse = realBeat ? 1 : (f.snare ? 0.5 : (f.hat ? 0.05 : 0));
       this.beatRate += (beatImpulse * 1000 / dt - this.beatRate) * aBeat;
 
@@ -417,6 +441,7 @@
       // State transitions with hysteresis, min-duration & cooldown
       const prevState = this.state;
       this._evaluateTransitions(f, now, p, sens, isStrongImpact, isVocalBreakdown, rhythmStopped);
+      this._updateCalm(now);
 
       return {
         frame: f,
@@ -440,9 +465,33 @@
         isStrongImpact,
         isVocalBreakdown,
         anticipationDip,
+        slowBeat: this.slowBeat,
+        calm: this.calm,
+        noStrobe: this.calm || this.slowBeat || this.lateHit,
         silenceMs: this.silenceMs,
         lastTransitionReason: this.lastTransitionReason
       };
+    }
+
+    _updateCalm(now) {
+      const sinceHit = now - this.lastHitMs;
+      const recent = this.hitGaps.slice(-3);
+      const before = this.hitGaps.slice(0, -3);
+      // Medians, so one missed or extra hit does not count as a tempo change
+      const cur = recent.length === 3 ? median(recent) : 0;
+      const ref = before.length >= 4 ? median(before) : 0;
+      const isSlow = (gap) => gap > SLOW_HIT_MS || (ref > 0 && gap > SLOWING_MIN_MS && gap > ref * SLOWING_RATIO);
+      this.slowBeat = isSlow(cur);
+      // Strobe is held back on the very first late hit, before the medians confirm a slowdown
+      this.lateHit = isSlow(Math.max(recent.length ? recent[recent.length - 1] : 0, sinceHit));
+
+      const quiet = this.state === 'AMBIENT' || this.state === 'BREAKDOWN' || this.state === 'OUTRO';
+      const want = this.slowBeat || quiet || sinceHit > CALM_GAP_MS;
+      if (want === this.calm) this.calmSinceMs = now;
+      else if (now - this.calmSinceMs >= (this.slowBeat ? 0 : want ? CALM_ENTER_MS : CALM_EXIT_MS)) {
+        this.calm = want;
+        this.calmSinceMs = now;
+      }
     }
 
     _computeTrend() {
@@ -596,6 +645,10 @@
       this.strobe = { active: false, endMs: 0, freq: 180, lastMs: -99999 };
       // Randomized Accent (Effect 9)
       this.accent = { color: null, index: -1, endMs: 0 };
+      // Set by the director each frame: slow or quiet music blocks strobe and flashes
+      this.calm = false;
+      this.slowBeat = false;
+      this.noStrobe = false;
       // Smooth manual-override exit blend
       this.resumeBlend = { active: false, fromRgb: [0, 0, 0], fromBright: 0, startMs: 0, durMs: 650 };
       this._wasManual = false;
@@ -629,6 +682,7 @@
     // Effect 5: Impact Flash trigger (force=true bypasses cooldown for drop impacts)
     triggerImpactFlash(nowMs, color, durMs, force) {
       if (!this.settings.effects.impactFlash) return false;
+      if (this.calm && !force) return false;
       const p = this.settings.getPersonality();
       if (!force && nowMs - this.flash.lastMs < p.flashCooldownMs) return false;
       this.flash.active = true;
@@ -659,6 +713,7 @@
     // Effect 8: Short Strobe burst trigger (safety-gated)
     triggerStrobeBurst(nowMs, durMs, freq, force) {
       if (!this.settings.effects.strobe) return false;
+      if (this.slowBeat || (this.noStrobe && !force)) return false;
       const p = this.settings.getPersonality();
       if (!p.allowStrobe) return false;
       const cd = p.strobeCooldownMs || 2800;
@@ -977,7 +1032,11 @@
       this.lastAnalysis = a;
       const now = a.frame.timestamp;
       const p = this.settings.getPersonality();
-      const transMs = this.settings.advanced.transitionMs * p.transitionScale;
+      const transMs = this.settings.advanced.transitionMs * p.transitionScale * (a.calm ? 1.6 : 1);
+      this.effects.calm = a.calm;
+      this.effects.slowBeat = a.slowBeat;
+      this.effects.noStrobe = a.noStrobe;
+      if (a.slowBeat) this.effects.strobe.active = false;
 
       // Update Oculizer online PCA + K-Means scene clusterer
       let cl = null;
@@ -1011,6 +1070,11 @@
       const plan = (this.settings.engineMode === 'oculizer' && cl)
         ? this._choreographOculizer(a, cl, now, p, transMs)
         : this._choreograph(a, now, p, transMs, clusterProfile);
+
+      if (a.calm) { // slow music: long soft pulses and slower color drift
+        plan.morphSpeed *= 0.6;
+        plan.pulseDecayMs = Math.max(plan.pulseDecayMs, 480);
+      }
 
       // Resolve prioritized effects
       const out = this.effects.resolve(now, a.dt, plan);
@@ -1219,6 +1283,74 @@
     }
   }
 
+  /* ======================== BeatMixer (Beat Sync "Auto Mix") ======================== */
+  // Rotates through all 7 ESP32 beat modes to suit the music. Mode ids match BeatMode in src/main.cpp.
+  const BM = { JUMP: 0, RANDOM: 1, PUNCH: 2, PARTY: 3, WARMCOOL: 4, SPECTRUM: 5, GROOVE: 6 };
+  const MIX_POOLS = {
+    calm:   [BM.GROOVE, BM.PUNCH], // the two that can fade slowly with no kick
+    groove: [BM.JUMP, BM.WARMCOOL, BM.SPECTRUM, BM.RANDOM, BM.PUNCH, BM.GROOVE, BM.PARTY],
+    build:  [BM.SPECTRUM, BM.PUNCH, BM.RANDOM, BM.JUMP],
+    peak:   [BM.PARTY, BM.RANDOM, BM.JUMP, BM.SPECTRUM, BM.PUNCH]
+  };
+  const MIX_BEATS = 16;       // change mode every 16 beats...
+  const MIX_MIN_MS = 6000;    // ...but not faster than this
+  const MIX_MAX_MS = 20000;   // ...and at least this often without a clear beat
+
+  class BeatMixer {
+    constructor() { this.reset(0); }
+
+    reset(nowMs) {
+      this.group = 'calm';
+      this.mode = BM.GROOVE;
+      this.sinceMs = nowMs || 0;
+      this.lastMs = nowMs || 0;
+      this.beats = 0;
+      this.hueBeats = 0;
+      this.turn = 1;
+      this.used = new Array(7).fill(0); // turn each mode was last used
+      this.used[this.mode] = 1;
+      this.hue = 0;                     // color for Kick Punch, walks the whole wheel
+    }
+
+    // Returns true when the mode or the calm/normal group changed
+    update(a, kick, nowMs) {
+      const dt = clamp(nowMs - this.lastMs, 0, 200);
+      this.lastMs = nowMs;
+      const group = a.calm ? 'calm' : (a.state === 'PEAK' ? 'peak' : (a.state === 'BUILD_UP' ? 'build' : 'groove'));
+      if (kick) this.beats++;
+      if (group === 'calm') this.hue = (this.hue + dt * 0.014) % 360; // full color circle in ~26 s
+      else if (kick && ++this.hueBeats % 4 === 0) this.hue = (this.hue + 137.5) % 360;
+
+      const held = nowMs - this.sinceMs;
+      const calmEdge = (group === 'calm') !== (this.group === 'calm');
+      const due = calmEdge ||
+        (group !== this.group && held > 2000 && (kick || held > 4000)) ||
+        (kick && this.beats >= MIX_BEATS && held > MIX_MIN_MS) ||
+        held > MIX_MAX_MS;
+      if (!due) return false;
+
+      // Least recently used mode in the pool, so every mode gets its turn
+      let next = -1;
+      for (const m of MIX_POOLS[group]) {
+        if (m !== this.mode && (next < 0 || this.used[m] < this.used[next])) next = m;
+      }
+      this.group = group;
+      this.mode = next;
+      this.used[next] = ++this.turn;
+      this.sinceMs = nowMs;
+      this.beats = 0;
+      return true;
+    }
+
+    color() {
+      const ch = (n) => {
+        const k = (n + this.hue / 60) % 6;
+        return Math.round(255 * (1 - clamp(Math.min(k, 4 - k), 0, 1)));
+      };
+      return [ch(5), ch(3), ch(1)];
+    }
+  }
+
   /* ======================== 6. LightingOutputController ======================== */
   class LightingOutputController {
     constructor(onEmit) {
@@ -1255,7 +1387,9 @@
     MusicStateAnalyzer,
     EffectEngine,
     LightingDirector,
-    LightingOutputController
+    LightingOutputController,
+    BeatMixer,
+    MIX_POOLS
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;

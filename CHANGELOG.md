@@ -25,7 +25,21 @@ You can revert at any time in ~10 seconds without needing a USB cable:
 
 ---
 
-## [Unreleased]
+## [1.2.0] - 2026-12-28
+
+**Firmware binary:** `firmware/esp32-dmx-v1.2.0.bin`
+
+### Added
+- **Auto Mix** in Beat Sync > Light Reaction (default for new browsers): rotates through all 7 beat modes to suit the music, changing about every 16 beats and at section changes, with colors from the whole spectrum.
+
+### Changed
+- **Slow beats get slow effects:** when the beat slows down, stops, or the music goes quiet, Beat Sync switches to long fades with no strobe or snare flash. This applies to every Light Reaction mode. Auto DJ also blocks strobe, softens pulses and slows its color changes.
+
+---
+
+## [1.1.1] - 2026-12-28
+
+**Firmware binary:** `firmware/esp32-dmx-v1.1.1.bin`
 
 ### Fixed
 - **DJ Director beat rate:** now measured in real events per second, independent of frame rate. It previously stayed near 0.07 at 120 BPM while the state rules needed 0.22–0.30, so several transitions could never trigger from live audio. Beat Lock's predicted beats no longer count as rhythm. This affects all engine modes, including `Classic FSM`.
