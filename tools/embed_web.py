@@ -19,7 +19,7 @@ def _inline_js(m):
     p = ROOT / "web" / m.group(1)
     return "<script>\n" + p.read_text(encoding="utf-8") + "\n</script>"
 
-html = re.sub(r'<script\s+src="([^"]+)"></script>', _inline_js, html)
+html = re.sub(r'<script\s+src="([^"?]+)[^"]*"></script>', _inline_js, html)
 html = re.sub(r"\n[ \t]+", "\n", html)       # strip indentation
 html = re.sub(r">\s+<", "><", html.strip())   # collapse whitespace between tags
 gz = gzip.compress(html.encode("utf-8"), compresslevel=9, mtime=0)

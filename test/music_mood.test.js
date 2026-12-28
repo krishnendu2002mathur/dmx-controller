@@ -1,22 +1,15 @@
-// Regression tests for the DJ Lighting Director. Run: node --test test/director.test.js
+// Tests for the music mood analysis behind Beat Sync. Run: node --test test/music_mood.test.js
 // WEB_DIR can point at another copy of web/ to compare versions.
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 
 const WEB = path.resolve(process.env.WEB_DIR || path.join(__dirname, '..', 'web'));
-globalThis.OculizerEngine = require(path.join(WEB, 'oculizer_engine.js'));
-const DJ = require(path.join(WEB, 'dj_director.js'));
+const MM = require(path.join(WEB, 'music_mood.js'));
 
-const HOPS = [10.67, 33]; // live audio frames vs. the Test Mode ticker
+const HOPS = [10.67, 33]; // live audio frames vs. slow ones
 
-function director(personality = 'balanced') {
-  const d = new DJ.LightingDirector({});
-  d.settings.enabled = true;
-  d.settings.engineMode = 'classic';
-  d.settings.personality = personality;
-  return d;
-}
+const analyzer = (style) => { const m = new MM.MusicStateAnalyzer(style); return { step: (f) => ({ analysis: m.update(f) }) }; };
 
 // Plays sections of synthetic frames; returns state changes and the beatRate trace
 function play(d, hop, sections) {
@@ -51,14 +44,14 @@ const PEAK = { name: 'peak', ms: 14000, bpm: 120, energy: 0.8, bass: 0.8, punch:
 
 for (const hop of HOPS) {
   test(`beatRate measures ~2 beats/s at 120 BPM (${hop} ms frames)`, () => {
-    const { rates } = play(director(), hop, [GROOVE]);
+    const { rates } = play(analyzer(), hop, [GROOVE]);
     const tail = rates.slice(-Math.round(4000 / hop));
     const mean = tail.reduce((a, b) => a + b, 0) / tail.length;
     assert.ok(mean > 1.7 && mean < 2.6, `mean ${mean}`);
   });
 
   test(`groove comes back right after a short breakdown (${hop} ms frames)`, () => {
-    const { states } = play(director(), hop, [
+    const { states } = play(analyzer(), hop, [
       PEAK, { name: 'break', ms: 3000, energy: 0.25, bass: 0.1, mid: 0.3, punch: 0.1 }, { ...GROOVE, name: 'return' }
     ]);
     assert.ok(states.some(s => s.section === 'break' && s.state === 'BREAKDOWN'));
@@ -68,7 +61,7 @@ for (const hop of HOPS) {
   });
 
   test(`Beat Lock predictions do not delay a vocal breakdown (${hop} ms frames)`, () => {
-    const { states } = play(director(), hop, [
+    const { states } = play(analyzer(), hop, [
       PEAK, { name: 'vocal', ms: 6000, predictedBpm: 120, energy: 0.5, bass: 0.06, mid: 0.5, punch: 0.1 }
     ]);
     const bd = states.find(s => s.section === 'vocal');
@@ -77,32 +70,16 @@ for (const hop of HOPS) {
   });
 
   test(`a fade-out with the beat still playing reaches OUTRO (${hop} ms frames)`, () => {
-    const { states } = play(director(), hop, [
+    const { states } = play(analyzer(), hop, [
       GROOVE, { name: 'fade', ms: 14000, bpm: 120, energy: 0.40, energyEnd: 0.03, bass: 0.42, bassEnd: 0.02 }
     ]);
     assert.equal(states.at(-1).state, 'OUTRO');
   });
 }
 
-test('ambient blackouts follow each personality\'s blackoutChance', () => {
-  for (const [name, p] of Object.entries(DJ.PERSONALITIES)) {
-    const d = director(name);
-    let count = 0;
-    const orig = d.effects.triggerBlackout.bind(d.effects);
-    d.effects.triggerBlackout = (now, dur, fade, reason) => {
-      if (reason === 'Ambient pause') count++;
-      return orig(now, dur, fade, reason);
-    };
-    const ms = 40 * 60000;
-    play(d, 33, [{ name: 'quiet', ms, energy: 0.08, bass: 0.04, mid: 0.1 }]);
-    const rate = count / (ms / 11000);
-    assert.ok(Math.abs(rate - p.blackoutChance) < 0.13, `${name}: ${rate.toFixed(2)} vs ${p.blackoutChance}`);
-  }
-});
-
 // Drives the analyzer (and Auto Mix) with a steady level and a changing beat
 function beats(sections, hop = 10.67) {
-  const d = director(), mixer = new DJ.BeatMixer(), frames = [];
+  const d = analyzer(), mixer = new MM.BeatMixer(), frames = [];
   let t = 1000, next = t, n = 0;
   for (const s of sections) {
     const t0 = t;
@@ -111,7 +88,7 @@ function beats(sections, hop = 10.67) {
       const hit = !!bpm && t >= next;
       if (hit) { n++; next = t + 60000 / bpm; }
       const snareOnly = hit && s.rock && n % 2 === 0;
-      const a = d.analyzer.update({
+      const { analysis: a } = d.step({
         energy: 0.5, bass: 0.6, mid: 0.4, high: 0.3, beat: hit && !snareOnly, snare: hit && n % 2 === 0,
         beatStrength: hit ? 0.9 : 0, punch: 0.5, flux: 0.2, audioActive: true, timestamp: t
       });
@@ -144,16 +121,62 @@ test('steady and kick/snare beats are never treated as slow', () => {
   }
 });
 
-test('no strobe burst while the beat is slow, even when forced', () => {
-  const d = director('aggressive');
-  d.settings.effects.strobe = true;
-  d.effects.slowBeat = true;
-  assert.equal(d.effects.triggerStrobeBurst(99999, 300, 200, true), false);
-});
-
 test('Auto Mix uses all 7 modes and every hue, and only slow modes when calm', () => {
   const f = beats([{ ...FAST, ms: 90000 }, { name: 'slow', ms: 20000, bpm: 65 }]);
   assert.equal(new Set(f.map(x => x.mode)).size, 7);
   assert.equal(new Set(f.map(x => Math.floor(x.hue / 30))).size, 12);
-  assert.ok(f.filter(x => x.calm).every(x => DJ.MIX_POOLS.calm.includes(x.mode)));
+  assert.ok(f.filter(x => x.calm).every(x => MM.MIX_POOLS.calm.includes(x.mode)));
+});
+
+test('Auto Mix: a fast roll holds one color and one mode until it ends', () => {
+  const m = new MM.BeatMixer(), a = { calm: false, state: 'GROOVE' };
+  const colors = new Set(), modes = new Set();
+  for (let i = 0; i < 20; i++) m.update(a, true, 1000 + i * 484, false);
+  for (let i = 0; i < 60; i++) { m.update(a, i % 2 === 0, 11000 + i * 60, true); colors.add(m.color().join()); modes.add(m.mode); }
+  assert.deepEqual([colors.size, [...modes]], [1, [2]]);
+  for (let i = 0; i < 60; i++) { m.update(a, true, 15000 + i * 484, false); colors.add(m.color().join()); modes.add(m.mode); }
+  assert.ok(colors.size > 3 && modes.size > 3);
+});
+
+// Level in dB: a beat every 500 ms that decays by `dip` dB before the next one
+function drops(sections, dip = 9) {
+  const d = new MM.DropDetector(), on = [];
+  let t = 1000, was = false;
+  for (const s of sections) {
+    const t0 = t;
+    for (; t < t0 + s.ms; t += 11) {
+      const db = s.db + (s.dbEnd != null ? (s.dbEnd - s.db) * (t - t0) / s.ms : 0) - dip * ((t % 500) / 500);
+      const now = d.update(t, db, 500);
+      if (now !== was) { on.push({ section: s.name, atMs: t - t0, on: now }); was = now; }
+    }
+  }
+  return on;
+}
+
+test('an 80% sound drop blacks out until the music returns', () => {
+  const ev = drops([{ name: 'loud', ms: 8000, db: -12 }, { name: 'drop', ms: 3000, db: -32 }, { name: 'back', ms: 4000, db: -12 }]);
+  assert.deepEqual(ev.map(e => [e.section, e.on]), [['drop', true], ['back', false]]);
+  assert.ok(ev[0].atMs < 300, `dark after ${ev[0].atMs} ms`);
+  assert.ok(ev[1].atMs < 50, `light after ${ev[1].atMs} ms`);
+});
+
+test('beats with deep gaps, half volume and fade-outs do not black out', () => {
+  assert.deepEqual(drops([{ name: 'sparse', ms: 20000, db: -12 }], 30), []);
+  assert.deepEqual(drops([{ name: 'loud', ms: 8000, db: -12 }, { name: 'half', ms: 6000, db: -18 }]), []);
+  assert.deepEqual(drops([{ name: 'loud', ms: 8000, db: -12 }, { name: 'fade', ms: 10000, db: -12, dbEnd: -42 }]), []);
+});
+
+test('a long quiet part gets slow effects again, silence stays dark', () => {
+  const quiet = drops([{ name: 'loud', ms: 8000, db: -12 }, { name: 'quiet', ms: 9000, db: -34 }]);
+  assert.deepEqual(quiet.map(e => e.on), [true, false]);
+  const silent = drops([{ name: 'loud', ms: 8000, db: -12 }, { name: 'silent', ms: 9000, db: -120 }], 0);
+  assert.deepEqual(silent.map(e => e.on), [true]);
+});
+
+test('page, scripts and firmware carry the same version', () => {
+  const fs = require('node:fs');
+  const ver = fs.readFileSync(path.join(__dirname, '..', 'VERSION'), 'utf8').trim(), html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
+  assert.ok(html.includes(`PAGE_VER='${ver}'`));
+  const tags = [...html.matchAll(/<script src="[^"?]+(\?v=[^"]*)?"/g)].map(m => m[1]);
+  assert.deepEqual(new Set(tags), new Set([`?v=${ver}`]));
 });

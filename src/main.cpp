@@ -19,6 +19,7 @@ constexpr uart_port_t DMX_UART = UART_NUM_2;
 
 // CH1 Brightness, CH2 R, CH3 G, CH4 B, CH5 Flicker/Strobe, CH6-8 Aux
 constexpr int NUM_CH = 8;
+constexpr uint16_t STROBE_MS = 320;  // length of one beat strobe burst
 constexpr uint16_t FADE_MS = 450;  // crossfade when switching effects
 
 constexpr const char *AP_SSID = "ESP32-DMX";
@@ -50,7 +51,7 @@ enum BeatMode : uint8_t { BM_JUMP, BM_RANDOM, BM_PUNCH, BM_STROBE, BM_WARMCOOL, 
 struct BeatIn {
   uint8_t mode = BM_JUMP, decay = 35, glow = 30;    // decay 0..100, glow 0..255
   uint8_t str = 0, bass = 0, mid = 0, high = 0;     // latest audio frame
-  uint16_t kSeq = 0, sSeq = 0, hSeq = 0;            // kick / snare / hat event counters
+  uint16_t kSeq = 0, sSeq = 0, hSeq = 0, tSeq = 0;  // kick / snare / hat / strobe event counters
   uint32_t lastMs = 0;                              // last audio frame time
 };
 
@@ -265,18 +266,19 @@ static void renderEffect(EffectId eff, uint8_t sp, uint32_t ms, uint32_t t,
 // The browser only sends tiny audio frames (events + band levels); all smoothing,
 // decay and color logic runs here so the light is smooth regardless of Wi-Fi jitter.
 static void renderBeat(const BeatIn &bi, uint32_t ms, const uint8_t in[NUM_CH], uint8_t out[NUM_CH]) {
-  static uint16_t sk, ss, sh;
+  static uint16_t sk, ss, sh, stq;
   static bool init = false;
   static float env = 0, flash = 0, hue = 0, hueVel = 25;
   static uint8_t ci = 0, warm = 0;
   static uint32_t lastMs = 0, strobeEnd = 0;
 
-  if (!init) { sk = bi.kSeq; ss = bi.sSeq; sh = bi.hSeq; init = true; }
+  if (!init) { sk = bi.kSeq; ss = bi.sSeq; sh = bi.hSeq; stq = bi.tSeq; init = true; }
   float dt = lastMs ? float(ms - lastMs) : 25.f;
   if (dt > 100.f) dt = 100.f;
   lastMs = ms;
 
   const bool kick = bi.kSeq != sk, snare = bi.sSeq != ss, hat = bi.hSeq != sh;
+  if (bi.tSeq != stq) { stq = bi.tSeq; strobeEnd = ms + STROBE_MS; }  // requested by the browser
   sk = bi.kSeq; ss = bi.sSeq; sh = bi.hSeq;
 
   const bool stale = (ms - bi.lastMs) > 2000;
@@ -304,7 +306,7 @@ static void renderBeat(const BeatIn &bi, uint32_t ms, const uint8_t in[NUM_CH], 
       useBass = true;
       break;
     case BM_STROBE:
-      if (kick) { ci = (ci + 1) & 7; env = hitLv; if (bi.str > 200) strobeEnd = ms + 130; }
+      if (kick) { ci = (ci + 1) & 7; env = hitLv; if (bi.str > 200) strobeEnd = ms + STROBE_MS; }
       if (snare) flash = 1.f;
       r = PAL8[ci][0]; g = PAL8[ci][1]; b = PAL8[ci][2];
       break;
@@ -344,9 +346,11 @@ static void renderBeat(const BeatIn &bi, uint32_t ms, const uint8_t in[NUM_CH], 
     if (lvl < flash) lvl = flash;
   }
 
+  const bool strobing = ms < strobeEnd && in[0] > 0;  // never during a blackout
+  if (strobing) lvl = 1.f;                            // strobe at full power
   out[0] = uint8_t(in[0] * lvl);
   out[1] = r; out[2] = g; out[3] = b;
-  out[4] = (ms < strobeEnd) ? 200 : 0;
+  out[4] = strobing ? 200 : 0;
   out[5] = in[5]; out[6] = in[6]; out[7] = in[7];
 }
 
@@ -428,8 +432,9 @@ static void initDmx() {
 // Same messages over WebSocket (port 81, binary) or HTTP POST /api/msg (d=csv bytes):
 //  [1, stopFx, c1..c8]           set channels (stopFx=1 -> manual mode)
 //  [2, mode, decay, glow]        start / update beat mode
-//  [3, flags, str, bass, mid, hi] audio frame (flags: 1=kick 2=snare 4=hat)
+//  [3, flags, str, bass, mid, hi] audio frame (flags: 1=kick 2=snare 4=hat 8=strobe burst)
 //  [4, effectId, speed]          select effect (+speed)
+//  [5]                           WebSocket only: this page takes control (see wsAllowed)
 static void processMsg(const uint8_t *d, size_t n) {
   if (!n) return;
   const uint32_t now = millis();
@@ -455,6 +460,7 @@ static void processMsg(const uint8_t *d, size_t n) {
         if (d[1] & 1) beat.kSeq++;
         if (d[1] & 2) beat.sSeq++;
         if (d[1] & 4) beat.hSeq++;
+        if (d[1] & 8) beat.tSeq++;
         beat.str = d[2]; beat.bass = d[3]; beat.mid = d[4]; beat.high = d[5];
         beat.lastMs = now;
       }
@@ -471,12 +477,13 @@ static void processMsg(const uint8_t *d, size_t n) {
   portEXIT_CRITICAL(&dmxMux);
 }
 
-// ===================== Minimal WebSocket Server (port 81, up to 3 clients) =====================
-constexpr int WS_MAX = 3;
+// ===================== Minimal WebSocket Server (port 81, up to 5 clients) =====================
+constexpr int WS_MAX = 5;
 struct WsConn {
   NetworkClient c;
   bool up = false;
   size_t len = 0;
+  uint32_t toldMs = 0;
   uint8_t rx[256];
 };
 static WsConn wsc[WS_MAX];
@@ -524,6 +531,24 @@ static void wsSend(WsConn &w, uint8_t op, const uint8_t *p, size_t n) {
 
 static void wsDrop(WsConn &w) { w.up = false; w.len = 0; w.c.stop(); }
 
+// Two open pages must not fight over the light. The page that last took control ([5]) keeps it while it
+// is sending; messages from other pages are dropped and answered with [5] so they can say so.
+static WsConn *wsOwner = nullptr;
+static uint32_t wsOwnerMs = 0;
+
+static bool wsAllowed(WsConn &w, const uint8_t *p, size_t n) {
+  const uint32_t now = millis();
+  if (n && p[0] == 5) { wsOwner = &w; wsOwnerMs = now; return false; }
+  if (&w == wsOwner) { wsOwnerMs = now; return true; }
+  if (!wsOwner || !wsOwner->up || now - wsOwnerMs > 3000) return true;
+  if (now - w.toldMs > 1000) {
+    w.toldMs = now;
+    const uint8_t busy = 5;
+    wsSend(w, 0x2, &busy, 1);
+  }
+  return false;
+}
+
 static void wsService(WsConn &w) {
   if (!w.up) return;
   if (!w.c.connected()) { wsDrop(w); return; }
@@ -553,7 +578,7 @@ static void wsService(WsConn &w) {
     uint8_t *pl = w.rx + pos + hdr;
     if (masked) { const uint8_t *m = pl - 4; for (size_t i = 0; i < len; i++) pl[i] ^= m[i & 3]; }
 
-    if (op == 0x1 || op == 0x2) processMsg(pl, len);
+    if (op == 0x1 || op == 0x2) { if (wsAllowed(w, pl, len)) processMsg(pl, len); }
     else if (op == 0x8) { wsSend(w, 0x8, nullptr, 0); wsDrop(w); return; }
     else if (op == 0x9) wsSend(w, 0xA, pl, len < 125 ? len : 125);
     pos += hdr + len;
@@ -569,6 +594,7 @@ static void wsPoll() {
       for (int i = 0; i < WS_MAX; i++) if (!wsc[i].up) { slot = i; break; }
       if (slot < 0) { slot = wsEvict; wsEvict = (wsEvict + 1) % WS_MAX; wsDrop(wsc[slot]); }
       WsConn &w = wsc[slot];
+      if (wsOwner == &w) wsOwner = nullptr;
       w.c = nc;
       w.c.setNoDelay(true);
       w.len = 0;

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the **ESP32 DMX512 Controller & Intelligent DJ Lighting Director** are documented in this file.
+All notable changes to the **ESP32 DMX512 Controller** are documented in this file.
 
 Each release archives a standalone, OTA-ready firmware binary in [`firmware/`](firmware/) named `esp32-dmx-v<VERSION>.bin`.
 
@@ -20,8 +20,90 @@ You can revert at any time in ~10 seconds without needing a USB cable:
 ## How to Cut a New Versioned Firmware Build
 
 1. Update the semantic version number in [`VERSION`](VERSION) (e.g., `1.1.1` or `1.2.0`).
-2. Add a release entry to this `CHANGELOG.md`.
+2. Set the same version in `web/index.html` (`PAGE_VER`, the version label and every `?v=`); a test checks this. Add a release entry to this `CHANGELOG.md`.
 3. Run `pio run` (or `~/.platformio/penv/bin/pio run`). PlatformIO automatically embeds the version into firmware (`include/fw_version.h`) and archives the new binary to `firmware/esp32-dmx-v<VERSION>.bin`.
+
+---
+
+## [1.7.0] - 2026-12-28 (withdrawn)
+
+**Firmware binary:** `firmware/esp32-dmx-v1.7.0.bin`
+
+Added a lyrics and voice light mode. Removed again the same day: the source and the light went back to 1.6.0.
+
+---
+
+## [1.6.0] - 2026-12-28
+
+**Firmware binary:** `firmware/esp32-dmx-v1.6.0.bin`
+
+### Removed
+- **Auto DJ** (the DJ Lighting Director card, its settings, scene clusters and Test Mode) and the strobe flag it used in opcode `1`. Beat Sync, Auto Mix, effects and manual control work exactly as before.
+
+### Changed
+- The code Beat Sync needs moved to `web/music_mood.js` and `web/mel_analyzer.js`.
+
+---
+
+## [1.5.0] - 2026-12-28
+
+**Firmware binary:** `firmware/esp32-dmx-v1.5.0.bin`
+
+### Changed
+- **Auto DJ's light show is rewritten** (`ShowEngine` in `web/dj_director.js`). The old one could strobe for most of a normal song with the color frozen, which looks dim because the light's own strobe is dark about 80% of the time.
+  - Colors jump on the beat through the whole color wheel, and keep moving when there is no beat.
+  - The light stays bright between beats. The only dark moments are a sudden sound drop (at most 2.5 s, 1.5 s if quieter music continues) and a short blackout before a drop.
+  - Slow music gets slow color fades and soft breathing, with no strobe or flash.
+  - Strobe comes in bursts of at most 2 s with a rest in between: at the drop, regularly in loud parts, and on fast "nananana" beats. The ESP32 makes the flashes, lit half the time at full power.
+  - With no music source, the light fades slowly through bright colors.
+- The Flicker slider no longer affects Auto DJ. Use its Strobe button.
+- A fast roll in Beat Sync flashes for at most 3 s, then needs a 5 s pause, so busy songs don't set it off nonstop.
+
+### Fixed
+- Two open controller pages no longer fight over the light. The page used last is in control, and the others say so.
+- The page warns when its version differs from the ESP32's, and no longer mixes with scripts the browser cached earlier.
+
+### Protocol
+- Channel message (opcode `1`): the second byte is now flags, `1` = stop effect, `2` = strobe.
+- New WebSocket message `[5]`: take control of the light. The ESP32 sends `[5]` to a page whose messages it is ignoring.
+
+---
+
+## [1.4.0] - 2026-12-28
+
+**Firmware binary:** `firmware/esp32-dmx-v1.4.0.bin`
+
+### Removed
+- **Beat Pattern** and "same beat, same color" from 1.3.0. Colors change with the beat again, in Beat Sync, Auto Mix and Auto DJ.
+
+### Added
+- **Nonstop flash on fast beats:** a fast repeated beat ("nananana") holds one color and flashes until it ends, at most 8 s. Works in Auto Mix and Party, and in Auto DJ when its Strobe toggle is on.
+- Auto DJ says why the light isn't moving: no music source, light held by Manual Override, or intensity set very low.
+
+### Fixed
+- **Auto DJ dim or stuck light:**
+  - Calm parts were 5-20% bright with dark colors. They now glow at about 20-50% with full-strength colors.
+  - Moving Brightness or Flicker no longer freezes the light. Brightness sets the show's intensity and Flicker adds flicker. Picking a color still holds the light until **Resume Auto DJ**.
+  - Auto DJ no longer overwrites your own color and brightness. They come back when it turns off, when an effect starts, and after a page reload.
+  - With no music source, the light stays on your own color instead of a dim glow.
+
+---
+
+## [1.3.0] - 2026-12-28
+
+**Firmware binary:** `firmware/esp32-dmx-v1.3.0.bin`
+
+### Added
+- **Beat Pattern** in Beat Sync > Light Reaction: each repeating beat sound keeps its own color, so kick/snare/kick/snare (`ABAB`) shows red, green, red, green. Patterns of 1 to 8 beats are recognized and shown on the Beat Sync card. **Auto Mix** also uses it while a pattern repeats. Runs in the browser (`web/beat_pattern.js`).
+- **Same beat again and again:** after 8 identical beats, Beat Pattern and Auto Mix hold one color and strobe on every beat. Auto DJ does the same when its Strobe toggle is on.
+- **Sudden drop blackout:** when the sound falls by 80% or more, the light goes completely dark until it returns (at most 4 s if quiet music continues). Works in Beat Sync, and in Auto DJ when its Blackout toggle is on.
+
+### Changed
+- **Bigger strobe:** beat strobe bursts last 320 ms instead of 130 ms and run at full brightness. Auto DJ bursts are about 1.8x longer, also at full brightness.
+- Slow-beat detection ignores hi-hats, and a strong beat is no longer mistaken for a slow part.
+
+### Protocol
+- Audio frame (opcode `3`) flag `8` requests a strobe burst.
 
 ---
 
