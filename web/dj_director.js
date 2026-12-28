@@ -99,6 +99,11 @@
     purple:   [[95, 12, 215], [185, 20, 255], [245, 15, 155], [55, 15, 175]]
   };
 
+  // Rhythm density thresholds in weighted detected events per second (120 BPM kicks = ~2.0)
+  const RHYTHM_PRESENT = 0.8;
+  const RHYTHM_STRONG = 1.1;
+  const RHYTHM_GAP_MS = 900; // no detected kick/snare for this long = the rhythm has stopped
+
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function smoothstep(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
@@ -276,7 +281,8 @@
       this.smoothFlux = 0;
       this.smoothBrightness = 0.5;
       this.smoothPunch = 0;
-      this.beatRate = 0;       // smoothed beats/sec
+      this.beatRate = 0;       // smoothed rhythm density (kick-equivalents per second)
+      this.lastHitMs = nowMs || 0; // last detected (not predicted) kick or snare
       this.energyTrend = 0;    // normalized slope (-1..+1)
       this.buildupScore = 0;   // 0..1 sustained anticipation progress
       this.silenceMs = 0;
@@ -319,6 +325,7 @@
         brightness: raw.centroid != null ? clamp(brightness * 0.45 + centroid * 0.55, 0, 1) : brightness,
         punch: raw.punch != null ? clamp(Number(raw.punch), 0, 1) : (raw.beat ? 0.65 : 0.2),
         beat: Boolean(raw.beat),
+        beatPredicted: Boolean(raw.beatPredicted),
         snare: Boolean(raw.snare),
         hat: Boolean(raw.hat),
         beatStrength: clamp(Number(raw.beatStrength != null ? raw.beatStrength : (raw.beat ? 0.7 : 0)), 0, 1),
@@ -360,9 +367,12 @@
       this.smoothPunch += (f.punch - this.smoothPunch) * aMed;
       this.recentPeakEnergy = Math.max(this.smoothEnergy, this.recentPeakEnergy * Math.exp(-dt / 8000));
 
-      // Beat activity density (beats/sec proxy) + flux/hat density for snare rolls
-      const beatImpulse = f.beat ? 2.4 : (f.snare ? 1.15 : (f.hat ? 0.35 : 0));
-      this.beatRate += (beatImpulse - this.beatRate) * aBeat;
+      // Rhythm density in events/sec. Dividing by dt keeps it independent of the frame rate.
+      // Beat Lock's predicted beats are excluded: they continue after the real kick has stopped.
+      const realBeat = f.beat && !f.beatPredicted;
+      if (realBeat || f.snare) this.lastHitMs = now;
+      const beatImpulse = realBeat ? 1 : (f.snare ? 0.5 : (f.hat ? 0.05 : 0));
+      this.beatRate += (beatImpulse * 1000 / dt - this.beatRate) * aBeat;
 
       // Sample rolling history every 100 ms for trend calculation
       if (now - this.lastHistMs >= 100 || this.histCount === 0) {
@@ -377,7 +387,7 @@
       const p = this.settings.getPersonality();
       const sens = 0.7 + (1 - this.settings.advanced.sensitivity) * 0.6; // higher sensitivity = lower thresholds
       const rising = this.energyTrend > (p.buildupSlope * sens) && this.smoothEnergy > 0.22 && this.smoothEnergy < 0.88;
-      const tension = this.beatRate > 0.25 || this.smoothBass > 0.25 || this.smoothFlux > 0.38;
+      const tension = this.beatRate > RHYTHM_PRESENT || this.smoothBass > 0.25 || this.smoothFlux > 0.38;
       if (rising && tension) {
         const boost = 1 + (this.smoothBrightness > 0.52 ? 0.25 : 0) + (this.smoothFlux > 0.45 ? 0.25 : 0);
         this.buildupScore = clamp(this.buildupScore + (dt * boost) / 2600, 0, 1);
@@ -392,9 +402,11 @@
         ((f.beat && f.beatStrength > 0.62 && f.bass > 0.56 && (energyJump > 0.09 || f.punch > 0.58 || this.state === 'BUILD_UP')) ||
          (energyJump > 0.22 && f.bass > 0.60));
 
+      const rhythmStopped = this.beatRate < RHYTHM_PRESENT || now - this.lastHitMs > RHYTHM_GAP_MS;
+
       // Vocal / pad passage detector (mid active, bass & rhythmic punch absent, tonal flatness low)
       const isVocalBreakdown =
-        this.smoothBass < 0.16 && this.smoothPunch < 0.28 && this.beatRate < 0.22 && this.smoothMid > 0.18 && f.flatness < 0.48;
+        this.smoothBass < 0.16 && this.smoothPunch < 0.28 && rhythmStopped && this.smoothMid > 0.18 && f.flatness < 0.48;
 
       // Pre-drop anticipation dip detection during sustained build-up
       const anticipationDip =
@@ -404,7 +416,7 @@
 
       // State transitions with hysteresis, min-duration & cooldown
       const prevState = this.state;
-      this._evaluateTransitions(f, now, p, sens, isStrongImpact, isVocalBreakdown);
+      this._evaluateTransitions(f, now, p, sens, isStrongImpact, isVocalBreakdown, rhythmStopped);
 
       return {
         frame: f,
@@ -454,7 +466,7 @@
       this.lastTransitionReason = reason;
     }
 
-    _evaluateTransitions(f, now, p, sens, isStrongImpact, isVocalBreakdown) {
+    _evaluateTransitions(f, now, p, sens, isStrongImpact, isVocalBreakdown, rhythmStopped) {
       const inState = now - this.stateEnteredMs;
       const sinceTrans = now - this.lastTransitionMs;
       const e = this.smoothEnergy;
@@ -487,11 +499,11 @@
           if (inState < 1800 && e < peakEnter) break;
           if ((this.silenceMs > 1600 || (tr < -0.06 && e < 0.14)) && this.longEnergy > 0.08) {
             this._setState('OUTRO', now, 'Gradual fade-out into outro');
-          } else if (e >= peakEnter && b > 0.50 && this.beatRate > 0.30) {
+          } else if (e >= peakEnter && b > 0.50 && this.beatRate > RHYTHM_STRONG) {
             this._setState('PEAK', now, 'Direct high-energy entry');
           } else if (this.buildupScore > 0.45 && e > grooveEnter) {
             this._setState('BUILD_UP', now, 'Sustained rising energy from ambient');
-          } else if (e >= grooveEnter && (this.beatRate > 0.22 || b > 0.28)) {
+          } else if (e >= grooveEnter && (this.beatRate > RHYTHM_PRESENT || b > 0.28)) {
             this._setState('GROOVE', now, 'Consistent beat & moderate energy');
           }
           break;
@@ -500,11 +512,11 @@
           if (inState < 1800 && !isStrongImpact) break;
           if (inState > 2000 && this.buildupScore > 0.22 && tr > p.buildupSlope * sens && this.fastEnergy > e + 0.01) {
             this._setState('BUILD_UP', now, 'Sustained energy & rhythm build-up');
-          } else if (e >= peakEnter && b > 0.48 && this.buildupScore < 0.20 && (this.beatRate > 0.30 || isStrongImpact)) {
+          } else if (e >= peakEnter && b > 0.48 && this.buildupScore < 0.20 && (this.beatRate > RHYTHM_STRONG || isStrongImpact)) {
             this._setState('PEAK', now, 'Sustained high energy & strong bass');
           } else if (e < grooveExit && b < 0.18 && tr < -0.22) {
             this._setState('BREAKDOWN', now, 'Sudden energy & bass drop');
-          } else if (tr < -0.06 && e < grooveExit && this.beatRate < 0.22 && inState > 2400) {
+          } else if (tr < -0.06 && e < grooveExit && inState > 2400) { // songs often fade out with the beat still playing
             this._setState('OUTRO', now, 'Gradual energy decline from groove');
           }
           break;
@@ -523,7 +535,7 @@
 
         case 'PEAK':
           if (inState < 2000) break;
-          if (isVocalBreakdown || (((this.fastEnergy < peakExit - 0.18 && f.bass < 0.22) || e < peakExit - 0.14 || (b < 0.18 && this.beatRate < 0.22)) && tr < -0.04)) {
+          if (isVocalBreakdown || (((this.fastEnergy < peakExit - 0.18 && f.bass < 0.22) || e < peakExit - 0.14 || (b < 0.18 && rhythmStopped)) && tr < -0.04)) {
             this._setState('BREAKDOWN', now, isVocalBreakdown ? 'Vocal/pad breakdown (bass & drums dropped)' : 'Sudden energy/bass drop after peak');
           } else if (e < peakExit && tr > -0.10 && inState > 2800) {
             this._setState('GROOVE', now, 'Energy settled from peak to groove');
@@ -536,7 +548,7 @@
             this._setState('BUILD_UP', now, 'Energy rebuilding after breakdown');
           } else if (e >= peakEnter && b > 0.50 && isStrongImpact) {
             this._setState('PEAK', now, 'Sudden return to high energy');
-          } else if (e >= grooveEnter + 0.04 && this.beatRate > 0.26) {
+          } else if (e >= grooveEnter + 0.04 && this.beatRate > RHYTHM_PRESENT) {
             this._setState('GROOVE', now, 'Rhythm returned after breakdown');
           } else if (tr < -0.08 && e < 0.14 && inState > 3200) {
             this._setState('OUTRO', now, 'Continuing fade into outro');
@@ -854,7 +866,7 @@
       this.lastAnalysis = null;
       this.lastCluster = null;
       this.lastBeatAccentMs = 0;
-      this.lastAmbientBlackoutMs = 0;
+      this.lastAmbientRollMs = 0;
       this.preDropBlackoutDone = false;
       this.sim = { active: false, key: null, journey: false, journeyIdx: 0, startMs: 0, lastBeatMs: 0 };
     }
@@ -867,7 +879,7 @@
       if (this.simMel) this.simMel.reset();
       this.lastCluster = null;
       this.lastBeatAccentMs = nowMs || 0;
-      this.lastAmbientBlackoutMs = nowMs || 0;
+      this.lastAmbientRollMs = nowMs || 0;
       this.preDropBlackoutDone = false;
     }
 
@@ -1112,10 +1124,10 @@
           plan.breathMax = clamp(0.20 * p.brightScale, 0.10, 0.26);
           plan.breathSpeed = 0.10;
           plan.morphSpeed = 0.06;
-          // Occasional intentional atmospheric blackout
-          if (a.timeInStateMs > 5500 && now - this.lastAmbientBlackoutMs > 11000 && a.smoothEnergy < 0.14) {
+          // Occasional intentional atmospheric blackout: one roll per 11 s window, not one per frame
+          if (a.timeInStateMs > 5500 && now - this.lastAmbientRollMs > 11000 && a.smoothEnergy < 0.14) {
+            this.lastAmbientRollMs = now;
             if (this.palettes.rng() < p.blackoutChance) {
-              this.lastAmbientBlackoutMs = now;
               this.effects.triggerBlackout(now, 650, 260, 'Ambient pause');
             }
           }

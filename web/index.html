@@ -368,7 +368,10 @@ function setFx(n){
 const setRGB=h=>{S.ch[1]=parseInt(h.slice(1,3),16);S.ch[2]=parseInt(h.slice(3,5),16);S.ch[3]=parseInt(h.slice(5,7),16);};
 
 function onManualControl(isColor){
-  if(boOn)clearBlackoutState();
+  if(boOn){
+    clearBlackoutState();
+    if(srcKind&&!dj.settings.enabled){S.fx='beat';sendCfg();} // source kept running through blackout: resume Beat Sync
+  }
   if(typeof dj!=='undefined'&&dj.settings.enabled){
     dj.settings.manualOverride.active=true;
     dj.settings.manualOverride.color=[S.ch[1],S.ch[2],S.ch[3]];
@@ -395,13 +398,15 @@ $('bo').onclick=()=>{
     boOn=true;
     $('bo').classList.add('on');$('bo').textContent='Blackout: ON';
     if(typeof dj!=='undefined')dj.settings.emergencyBlackout=true;
-    stopBeat(true);S.ch[0]=0;S.ch[4]=0;S.fx='none';tx([1,1,...S.ch]);ui();
+    // Keep the audio source running so toggling off resumes without re-sharing the tab
+    S.ch[0]=0;S.ch[4]=0;S.fx='none';tx([1,1,...S.ch]);ui();
   }else{
     const snap=boSnap;
     clearBlackoutState();
     if(snap){
-      S.ch=snap.ch.slice();S.fx=snap.fx;
+      S.ch=snap.ch.slice();S.fx=snap.fx==='beat'?'none':snap.fx;
       if(typeof dj!=='undefined'&&snap.djOn){dj.settings.enabled=true;djSyncUi();}
+      else if(srcKind){S.fx='beat';tx([1,1,...S.ch]);sendCfg();}
       else if(S.fx&&FXM[S.fx]){tx([1,0,...S.ch]);tx([4,fxId(S.fx),S.sp]);}
       else{tx([1,1,...S.ch]);}
     }
@@ -421,8 +426,10 @@ function renSc(){
     const b=document.createElement('button');b.textContent=x.n;
     b.style.borderLeft=`4px solid rgb(${x.c[1]},${x.c[2]},${x.c[3]})`;
     b.onclick=()=>{
-      stopBeat(true);S.ch=x.c.slice();
-      if(x.f&&FXM[x.f]){S.sp=x.s||50;tx([1,0,...S.ch]);setFx(x.f);}else{pushCh(true);ui();}
+      if(x.f&&FXM[x.f]){stopBeat(true);S.ch=x.c.slice();S.sp=x.s||50;tx([1,0,...S.ch]);setFx(x.f);return;}
+      clearBlackoutState();S.ch=x.c.slice();
+      if(dj.settings.enabled){onManualControl(true);return;} // hold as Manual Override, or Auto DJ repaints over it
+      stopBeat(true);pushCh(true);ui();
     };
     b.oncontextmenu=e=>{e.preventDefault();if(confirm('Delete "'+x.n+'"?')){sc.splice(i,1);localStorage.setItem('dmx_sc',JSON.stringify(sc));renSc();}};
     l.appendChild(b);
@@ -505,12 +512,12 @@ function onFrame(e){
   if(!srcKind)return;
   const t=now(),dt=lastF?Math.min(60,t-lastF):12;lastF=t;
   const sens=+$('bsn').value,k=2.6-sens*.018,fm=1.35-sens*.008;
-  let fl=0,st=0;
+  let fl=0,st=0,pred=false;
   for(let i=0;i<4;i++){const f=bands[i].step(e[i],t,dt,k,fm);if(f){bands[i].hitT=t;if(i<3)fl|=1<<i;if(!i)st=f;}}
   if(fl&1)onKick(t);
   else if($('blk').checked&&conf>.55&&period){ // Beat Lock: predict the beat when the kick drops out
     const nx=lastBeat+period;
-    if(t>=nx+20&&t-lastReal<period*6&&t-lastBeat<period*2.2){lastBeat=nx;fl|=1;st=.5;bands[0].hitT=t;}
+    if(t>=nx+20&&t-lastReal<period*6&&t-lastBeat<period*2.2){lastBeat=nx;fl|=1;st=.5;pred=true;bands[0].hitT=t;}
   }
   if(fl&1){$('bdt').classList.add('h');setTimeout(()=>$('bdt').classList.remove('h'),90);}
   // Extract 24-band Mel-FFT + MFCCs + spectral features when Auto DJ or Mel visualizer is active
@@ -520,7 +527,7 @@ function onFrame(e){
     mf=melAn.extractFromFreqDb(freqBuf,actx.sampleRate,songRefDb);
   }
   if(typeof dj!=='undefined'&&dj.settings.enabled&&!dj.sim.active){
-    djFeedAudio(t,dt,fl,st,e[4]||0,e[5]||0,mf);
+    djFeedAudio(t,dt,fl,st,e[4]||0,e[5]||0,mf,pred);
     return;
   }
   accF|=fl;accS=Math.max(accS,st);
@@ -587,7 +594,7 @@ function drawViz(){
 }
 addEventListener('resize',()=>{sizeViz();drawVizOnce();if(typeof dj!=='undefined'&&dj.lastCluster)drawOculizerMap(dj.lastCluster);});
 
-const sendCfg=()=>tx([2,+$('bm').value,+$('bdc').value,Math.round($('bgl').value*2.55)]);
+const sendCfg=()=>{if(!boOn)tx([2,+$('bm').value,+$('bdc').value,Math.round($('bgl').value*2.55)]);}; // starting beat mode would undo a blackout
 const sendCfgT=throttle(sendCfg,60);
 const SRC={sys:['srcSys','System audio'],mp3:['srcMp3','MP3'],mic:['srcMic','Microphone']};
 function beginSync(kind){
@@ -742,7 +749,7 @@ const dj=new DJDirector.LightingDirector({
 });
 let djLastAudioMs=0,djLastUiMs=0;
 
-function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf){
+function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf,pred){
   djLastAudioMs=t;
   const fullDb=20*Math.log10(fullRms+1e-7);
   const peakDb=20*Math.log10(fullPeak+1e-7);
@@ -771,7 +778,7 @@ function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf){
     spectralFlux:mf?mf.spectralFlux:undefined,
     mfcc1:mf?(mf.mfcc[1]||0):undefined,
     mfcc2:mf?(mf.mfcc[2]||0):undefined,
-    beat:!!(fl&1),snare:!!(fl&2),hat:!!(fl&4),
+    beat:!!(fl&1),beatPredicted:pred,snare:!!(fl&2),hat:!!(fl&4),
     beatStrength:st,beatConfidence:conf,bpm,
     audioActive:fullDb>-64,timestamp:t
   });

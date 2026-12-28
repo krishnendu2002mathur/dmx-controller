@@ -25,6 +25,19 @@ You can revert at any time in ~10 seconds without needing a USB cable:
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **DJ Director beat rate:** now measured in real events per second, independent of frame rate. It previously stayed near 0.07 at 120 BPM while the state rules needed 0.22–0.30, so several transitions could never trigger from live audio. Beat Lock's predicted beats no longer count as rhythm. This affects all engine modes, including `Classic FSM`.
+- **Blackout** keeps the audio source running, so turning it off resumes Auto DJ or Beat Sync without re-sharing the tab. MP3 playback now continues during a blackout.
+- **Saved color scenes** now hold while Auto DJ is on (as Manual Override; click `Resume Auto DJ` to return) and also clear an active blackout.
+- **Ambient blackouts** are rolled once per 11 s window instead of on every frame, so each personality's blackout chance takes effect.
+
+### Added
+- Regression tests for the director: `node --test test/director.test.js`.
+
+---
+
 ## [1.1.0] - 2026-12-28
 
 **Firmware binary:** `firmware/esp32-dmx-v1.1.0.bin`
