@@ -25,6 +25,33 @@ You can revert at any time in ~10 seconds without needing a USB cable:
 
 ---
 
+## [1.8.0] - 2026-12-28
+
+**Firmware binary:** `firmware/esp32-dmx-v1.8.0.bin`
+
+### Added
+- **Follows the Spotify app.** `start-local-controller.command` now asks the Spotify app on the Mac which song is playing and where it is. No login. The page shows the song, finds its timed lyrics by itself and keeps them in time.
+- **Knows the whole song.** The light plans ahead: build-up and a moment of darkness before a big drop, a strobe on it, and a new look for each part. Every chorus gets the same look (Auto Mix).
+  - MP3 files are read completely when opened.
+  - Spotify songs are learned while they play, and planned from the next play on. Up to 200 songs are remembered in the browser: loudness and bass over time, not the audio.
+- **Trippy on repeating beats:** the longer the same beat pattern repeats, the further the light moves into five beat-locked looks (Swirl, Afterimage, Spiral, Phasing, Three against two). A fast "nananana" goes there at once. One slider sets how much, 0 turns it off. Kick Punch keeps your own color.
+- **Lyrics & Voice** from 1.7.0 is back.
+- **Fast DMX** (under Firmware Update, off by default): 125 light updates a second instead of 43.
+- **Automatic rollback:** a new firmware that crashes in its first 15 seconds is replaced by the previous one.
+
+### Changed
+- **ESP32 uses both cores:** light messages have their own task on core 0, so loading the page or scanning Wi-Fi no longer holds up the light. DMX output has top priority on core 1.
+- Each DMX frame is drawn right before it is sent. Before, it waited behind the previous frame, up to about 20 ms.
+- The ESP32 keeps its own beat clock, so patterns stay on the beat through Wi-Fi hiccups.
+- Firmware is compiled for speed (`-O2`). The browser no longer downloads a page it already has.
+- Removed audio analysis code that nothing used any more.
+
+### Protocol
+- `[6, trip, build, msHi, msLo]`: trippiness, build-up to a drop (`255` = dark), time between beats.
+- `[7, fast]`: DMX speed. `GET /api/dmx` also returns `hz` and `fast`.
+
+---
+
 ## [1.7.0] - 2026-12-28 (withdrawn)
 
 **Firmware binary:** `firmware/esp32-dmx-v1.7.0.bin`

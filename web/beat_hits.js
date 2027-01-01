@@ -1,6 +1,7 @@
 /* ============================================================================
  * BeatGate     - picks the real beats out of the kick/snare detections (hi-hats trip them too)
  * RollDetector - notices fast repeated hits ("nananana")
+ * RepeatMeter  - notices when the same beat pattern goes round and round
  * ============================================================================ */
 (function (root) {
   'use strict';
@@ -108,7 +109,89 @@
     }
   }
 
-  const exported = { BeatGate, RollDetector };
+  const REP_BIN_MS = 25, REP_BINS = 320; // looks at the last 8 s
+  const REP_READY = 200;                 // needs 5 s first
+  const REP_LAG_MIN = 12, REP_LAG_MAX = 100; // a pattern is 0.3 to 2.5 s long
+  const REP_JUDGE_MS = 250;
+  const REP_STOP_MS = 1500;              // no hit for this long: the beat has stopped
+  const REP_HIT_DB = 3;                  // smaller steps are held notes wavering, not hits
+  const REP_ON = 0.5, REP_OFF = 0.38;    // how alike the rounds must be
+  const REP_RISE_MS = 6000, REP_FALL_MS = 1200;
+
+  class RepeatMeter {
+    constructor() { this.reset(); }
+
+    reset() {
+      this.hits = [0, 1, 2].map(() => new Float32Array(REP_BINS)); // kick, snare, hat
+      this.count = 0;
+      this.binMs = 0;
+      this.judgeMs = 0;
+      this.hitMs = -1e9;
+      this.lastMs = 0;
+      this.cur = [-120, -120, -120];
+      this.prev = [-120, -120, -120];
+      this.loud = -120;
+      this.score = 0;
+      this.repeating = false;
+      this.amount = 0;    // 0..1, grows for as long as the pattern keeps repeating
+    }
+
+    // Call every audio frame with the band levels in dB. Returns amount.
+    update(nowMs, db) {
+      const dt = this.lastMs ? Math.min(200, nowMs - this.lastMs) : 0;
+      if (!this.binMs || nowMs - this.binMs > 400) this.binMs = nowMs; // start, or after a pause
+      this.lastMs = nowMs;
+      for (let b = 0; b < 3; b++) this.cur[b] = Math.max(this.cur[b], db[b]);
+      if (nowMs - this.binMs >= REP_BIN_MS) {
+        this.loud = Math.max(this.cur[0], this.cur[1], this.loud - LOUD_DECAY * REP_BIN_MS / 1000);
+        const at = this.count % REP_BINS;
+        for (let b = 0; b < 3; b++) {
+          const heard = this.cur[b] > Math.max(-60, this.loud - 35);
+          const rise = this.cur[b] - this.prev[b];
+          this.hits[b][at] = heard && rise >= REP_HIT_DB ? Math.min(12, rise) : 0;
+          if (this.hits[b][at]) this.hitMs = nowMs;
+          this.prev[b] = this.cur[b];
+          this.cur[b] = -120;
+        }
+        this.count++;
+        this.binMs += REP_BIN_MS;
+      }
+      if (this.count >= REP_READY && nowMs - this.judgeMs >= REP_JUDGE_MS) {
+        this.judgeMs = nowMs;
+        this.score = this._score();
+        this.repeating = nowMs - this.hitMs < REP_STOP_MS && this.score > (this.repeating ? REP_OFF : REP_ON);
+      }
+      this.amount = Math.min(1, Math.max(0, this.amount + (this.repeating ? dt / REP_RISE_MS : -dt / REP_FALL_MS)));
+      return this.amount;
+    }
+
+    // Best match between the hits and the same hits one round (and two rounds) earlier
+    _score() {
+      const n = Math.min(this.count, REP_BINS), first = this.count - n;
+      const rows = this.hits.map((h) => {
+        const at = (i) => (i < 0 || i >= n ? 0 : h[(first + i) % REP_BINS]);
+        const x = new Float32Array(n);
+        let mean = 0;
+        for (let i = 0; i < n; i++) mean += (x[i] = at(i - 1) + 2 * at(i) + at(i + 1)); // a hit may land one bin off
+        mean /= n;
+        for (let i = 0; i < n; i++) x[i] -= mean;
+        return x;
+      });
+      const alike = (lag) => {
+        let c = 0, a = 1e-6, b = 1e-6;
+        for (const x of rows) for (let i = lag; i < n; i++) { const u = x[i], v = x[i - lag]; c += u * v; a += u * u; b += v * v; }
+        return c / Math.sqrt(a * b);
+      };
+      let best = 0;
+      for (let lag = REP_LAG_MIN; lag <= REP_LAG_MAX; lag++) {
+        const one = alike(lag);
+        if (one > best) best = Math.max(best, Math.min(one, Math.max(alike(2 * lag - 1), alike(2 * lag), alike(2 * lag + 1)) + 0.1));
+      }
+      return best;
+    }
+  }
+
+  const exported = { BeatGate, RollDetector, RepeatMeter };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   else root.BeatHits = exported;
 })(typeof window !== 'undefined' ? window : globalThis);

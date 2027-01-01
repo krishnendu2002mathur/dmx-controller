@@ -70,7 +70,6 @@
       this.buildupScore = 0;   // 0..1 sustained anticipation progress
       this.silenceMs = 0;
       this.dropCountdownMs = 0;
-      this.recentPeakEnergy = 0;
 
       // Rolling 5-second energy history sampled every 100 ms (50 slots)
       this.hist = new Float32Array(50);
@@ -101,10 +100,7 @@
         flux: clamp(fluxRaw * 0.55 + melFlux * 0.45, 0, 1),
         spectralFlux: melFlux,
         centroid,
-        rolloff: raw.rolloff != null ? clamp(Number(raw.rolloff), 0, 1) : clamp(centroid + 0.15, 0, 1),
         flatness: raw.flatness != null ? clamp(Number(raw.flatness), 0, 1) : 0.25,
-        mfcc1: raw.mfcc1 != null ? clamp(Number(raw.mfcc1), -1, 1) : 0,
-        mfcc2: raw.mfcc2 != null ? clamp(Number(raw.mfcc2), -1, 1) : 0,
         brightness: raw.centroid != null ? clamp(brightness * 0.45 + centroid * 0.55, 0, 1) : brightness,
         punch: raw.punch != null ? clamp(Number(raw.punch), 0, 1) : (raw.beat ? 0.65 : 0.2),
         beat: Boolean(raw.beat),
@@ -151,7 +147,6 @@
       this.smoothFlux += (f.flux - this.smoothFlux) * aFast;
       this.smoothBrightness += (f.brightness - this.smoothBrightness) * aMed;
       this.smoothPunch += (f.punch - this.smoothPunch) * aMed;
-      this.recentPeakEnergy = Math.max(this.smoothEnergy, this.recentPeakEnergy * Math.exp(-dt / 8000));
 
       // Rhythm density in events/sec. Dividing by dt keeps it independent of the frame rate.
       // Beat Lock's predicted beats are excluded: they continue after the real kick has stopped.
@@ -201,12 +196,6 @@
       const isVocalBreakdown =
         this.smoothBass < 0.16 && this.smoothPunch < 0.28 && rhythmStopped && this.smoothMid > 0.18 && f.flatness < 0.48;
 
-      // Pre-drop anticipation dip detection during sustained build-up
-      const anticipationDip =
-        this.state === 'BUILD_UP' &&
-        this.buildupScore > 0.55 &&
-        (f.energy < this.smoothEnergy * 0.72 || (this.smoothBass < 0.18 && this.smoothMid > 0.28));
-
       // State transitions with hysteresis, min-duration & cooldown
       const prevState = this.state;
       this._evaluateTransitions(f, now, p, sens, isStrongImpact, isVocalBreakdown, rhythmStopped);
@@ -237,7 +226,6 @@
         buildupScore: this.buildupScore,
         isStrongImpact,
         isVocalBreakdown,
-        anticipationDip,
         slowBeat: this.slowBeat,
         calm: this.calm,
         noStrobe: this.calm || this.slowBeat || this.lateHit,
@@ -420,7 +408,14 @@
       this.used = new Array(7).fill(0); // turn each mode was last used
       this.used[this.mode] = 1;
       this.hue = 0;                     // color for Kick Punch, walks the whole wheel
+      this.looks = {};                  // the mode and color each kind of section got in this song
+      this.label = '';
+      this.turnTo = '';
     }
+
+    // The song plan says a new section starts. The same kind of section gets the same look again,
+    // so every chorus is recognizable.
+    enter(label) { this.turnTo = this.label = label; }
 
     // Returns true when the mode or the calm/normal group changed
     // rolling: fast repeated hits, drawn as Kick Punch in one held color with a nonstop strobe
@@ -437,7 +432,9 @@
       const calmEdge = (group === 'calm') !== (this.group === 'calm');
       const rollStart = !!rolling && !this.rolling && group !== 'calm' && this.mode !== BM.PUNCH;
       this.rolling = !!rolling;
-      const due = calmEdge || rollStart ||
+      const planned = this.turnTo;
+      this.turnTo = '';
+      const due = calmEdge || rollStart || !!planned ||
         (group !== this.group && held > 2000 && (kick || held > 4000)) ||
         (kick && this.beats >= MIX_BEATS && held > MIX_MIN_MS) ||
         held > MIX_MAX_MS;
@@ -450,6 +447,14 @@
         if (m !== this.mode && (next < 0 || this.used[m] < this.used[next])) next = m;
       }
       if (rollStart) next = BM.PUNCH;
+      else if (planned && group !== 'calm') {
+        const look = this.looks[planned];
+        if (look) { next = look.mode; this.hue = look.hue; }
+        else {
+          this.hue = (this.hue + 137.5) % 360;
+          this.looks[planned] = { mode: next, hue: this.hue };
+        }
+      }
       this.group = group;
       this.mode = next;
       this.used[next] = ++this.turn;

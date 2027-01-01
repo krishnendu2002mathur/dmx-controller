@@ -56,13 +56,17 @@ details summary::-webkit-details-marker{display:none}
 audio{width:100%;height:34px;margin-bottom:8px}
 canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px solid var(--bd);border-radius:9px}
 .ms{margin-top:7px;font-size:.8rem;color:#9ec0ff;min-height:1em}
+.ly{max-height:190px;overflow-y:auto;margin-top:7px;border:1px solid var(--bd);border-radius:9px;background:#0d1018}
+.ly button{display:block;width:100%;text-align:left;border:0;border-left:4px solid;border-radius:0;background:none;font-weight:400;padding:6px 10px;color:var(--mu)}
+.ly button:hover{background:#1b2233}.ly button.on{background:#22293a;color:#fff;font-weight:700;box-shadow:none}
+#sgm{height:34px;margin-top:6px}
 #hostw input{width:170px;padding:5px 8px;font-size:.78rem}
 </style>
 </head>
 <body>
 <div class="w">
 <header>
-  <div class="r"><h1>ESP32 DMX512 Controller</h1><span class="ver" id="fwv">v1.6.0</span></div>
+  <div class="r"><h1>ESP32 DMX512 Controller</h1><span class="ver" id="fwv">v1.8.0</span></div>
   <div class="r"><span id="hostw" class="r" hidden><input id="host" type="text" title="ESP32 address"><button id="hostb" style="padding:5px 9px">Connect</button></span><span id="st" class="b">...</span></div>
 </header>
 
@@ -117,14 +121,28 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
       <option value="4">Warm / Cool Swap</option>
       <option value="5">Spectrum RGB (Bass / Mid / Treble)</option>
       <option value="6">Rainbow Groove</option>
+      <option value="9">Lyrics &amp; Voice (slow songs)</option>
     </select></div>
     <div class="ch"><div class="rh"><span>Sensitivity</span><span class="v" id="bsnv"></span></div><input id="bsn" type="range" min="15" max="95" value="60"></div>
     <div class="ch"><div class="rh"><span>Flash Decay</span><span class="v" id="bdcv"></span></div><input id="bdc" type="range" min="0" max="100" value="35"></div>
     <div class="ch"><div class="rh"><span>Base Glow</span><span class="v" id="bglv"></span></div><input id="bgl" type="range" min="0" max="100" value="30"></div>
     <div class="ch"><div class="rh"><span>MP3 Light Lead</span><span class="v" id="bltv"></span></div><input id="blt" type="range" min="0" max="300" step="10" value="60"></div>
+    <div class="ch"><div class="rh"><span>Trippy on repeating beats</span><span class="v" id="trpv"></span></div><input id="trp" type="range" min="0" max="100" step="5" value="80"></div>
     <label class="ch r" style="cursor:pointer;font-size:.84rem"><input type="checkbox" id="blk" checked>Beat Lock &middot; fill missed beats from BPM</label>
   </div>
   <div class="ms" id="bms"></div>
+  <div class="ch" style="margin-top:9px">
+    <div class="rh"><span id="sgn">No song yet</span><label class="r mu" style="cursor:pointer"><input type="checkbox" id="spf" checked>Follow the Spotify app</label></div>
+    <canvas id="sgm" hidden></canvas>
+    <div class="ms" id="sgs" role="status"></div>
+  </div>
+  <div class="ch" style="margin-top:9px">
+    <div class="rh"><span>Lyrics</span><label class="r mu" style="cursor:pointer"><input type="checkbox" id="lya" checked>Find by itself</label></div>
+    <div class="r" style="flex-wrap:nowrap"><input id="lyq" type="text" placeholder="Song name and singer" aria-label="Song name and singer"><button id="lyf">Find</button></div>
+    <div class="ms" id="lym" role="status">Spotify app and MP3: found by itself. Anything else: type the song name, then click the line being sung.</div>
+    <div class="ly" id="lyl" hidden></div>
+    <div class="r" id="lyb" style="margin-top:7px" hidden><button id="lyn">Wrong song? Try next</button><button id="lyx">Clear</button></div>
+  </div>
 </div>
 
 <div class="c">
@@ -143,6 +161,8 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
     <button type="button" class="pr" id="oub" disabled>Upload &amp; Flash</button>
     <div class="bg" id="obw" hidden><div class="bf" id="obf"></div></div>
     <div class="ms" id="oms"></div>
+    <label class="r" style="cursor:pointer;font-size:.84rem;margin-top:8px"><input type="checkbox" id="fst">Fast DMX: 125 light updates a second instead of 43 <span class="mu" id="hz"></span></label>
+    <div class="mu" style="margin-top:4px">Turn it off if the light flickers or stops reacting. Some lights only accept the standard speed.</div>
   </div></details>
 </div>
 
@@ -159,11 +179,13 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
 </div>
 
 <!-- ?v= must match VERSION, so a browser never mixes this page with scripts it cached earlier -->
-<script src="mel_analyzer.js?v=1.6.0"></script>
-<script src="music_mood.js?v=1.6.0"></script>
-<script src="beat_hits.js?v=1.6.0"></script>
+<script src="mel_analyzer.js?v=1.8.0"></script>
+<script src="music_mood.js?v=1.8.0"></script>
+<script src="beat_hits.js?v=1.8.0"></script>
+<script src="song_map.js?v=1.8.0"></script>
+<script src="lyrics.js?v=1.8.0"></script>
 <script>
-const PAGE_VER='1.6.0';
+const PAGE_VER='1.8.0';
 const $=id=>document.getElementById(id),N=8,now=()=>performance.now();
 
 /* ===== Where is the ESP32? (page can be served by the ESP32 or from http://localhost) ===== */
@@ -212,7 +234,7 @@ async function checkVersion(){
   try{const d=await(await fetch(API()+'/api/dmx')).json(),old=!!d.ver&&d.ver!==PAGE_VER;$('verw').hidden=!old;
     if(old)$('verw').textContent=`This page is version ${PAGE_VER} but the light runs ${d.ver}. Reload this page.`;}catch{}
 }
-let hBusy=false,hCfg=null,hFx=null,hCh=null,hAud=null;
+let hBusy=false,hCfg=null,hFx=null,hCh=null,hAud=null,hShow=null,hSet=null;
 function tx(b){
   if(ws&&ws.readyState===1){ws.send(new Uint8Array(b));return;}
   // HTTP fallback: keep only the newest message of each kind, merge beat events
@@ -221,14 +243,16 @@ function tx(b){
     case 2: hCfg=b; hFx=null; if(hCh)hCh[1]=0; break;
     case 3: if(hAud){b[1]|=hAud[1];b[2]=Math.max(b[2],hAud[2]);} hAud=b; break;
     case 4: hFx=b; hCfg=null; if(hCh)hCh[1]=0; break;
+    case 6: hShow=b; break;
+    case 7: hSet=b; break;
   }
   pump();
 }
 async function pump(){
   if(hBusy)return;
-  const b=hCh||hFx||hCfg||hAud;
+  const b=hCh||hFx||hCfg||hSet||hAud||hShow;
   if(!b)return;
-  if(b===hCh)hCh=null;else if(b===hFx)hFx=null;else if(b===hCfg)hCfg=null;else hAud=null;
+  if(b===hCh)hCh=null;else if(b===hFx)hFx=null;else if(b===hCfg)hCfg=null;else if(b===hSet)hSet=null;else if(b===hAud)hAud=null;else hShow=null;
   hBusy=true;
   try{const r=await fetch(API()+'/api/msg',{method:'POST',headers:FORM,body:'d='+b.join(',')});if(!r.ok)throw 0;httpOk=true;}
   catch{httpOk=false;}
@@ -411,7 +435,7 @@ async function initAudio(){
   mp3Src.connect(inNode);mp3Src.connect(delayN);delayN.connect(actx.destination);
 }
 
-function resetDet(){bands=BANDS.map(c=>new Band(c));melAn.reset();kt=[];bpm=conf=period=lastBeat=lastReal=0;lastF=0;songRefDb=-14;mood.reset(now());mixer.reset(now());gate.reset();drop.reset();roller.reset();rolling=beatHit=false;cut=false;slow=mood.calm;$('bpm').textContent='-- BPM';}
+function resetDet(){bands=BANDS.map(c=>new Band(c));melAn.reset();kt=[];bpm=conf=period=lastBeat=lastReal=0;lastF=0;songRefDb=-14;mood.reset(now());mixer.reset(now());gate.reset();drop.reset();roller.reset();repeat.reset();drums.reset();voice.reset();lyOn=false;build=0;rolling=beatHit=false;cut=false;slow=mood.calm;$('bpm').textContent='-- BPM';}
 const lv=i=>Math.round(bands[i].lvl*255);
 function onFrame(e){
   if(!srcKind)return;
@@ -434,14 +458,23 @@ function onFrame(e){
   // Clean beats, fast rolls and sudden sound drops
   const db4=bands.map(b=>b.db);rolling=roller.update(t,db4);
   beatHit=gate.step(t,(!!(fl&1)&&!pred)||!!(fl&2),db4);
-  const wasCut=cut;cut=drop.update(t,20*Math.log10((e[4]||0)+1e-7),gate.gapMs);
+  const fullDb=20*Math.log10((e[4]||0)+1e-7);
+  drums.update(t,bands[2].db,bands[2].onset,fullDb);
+  const again=repeat.update(t,db4);
+  if(t-songT>1000)pollSong(t);
+  const hitDrop=songStep(t,fullDb,!!(fl&1)&&!pred&&st>.6);
+  const wasCut=cut;cut=drop.update(t,fullDb,gate.gapMs);
   const gentle=moodStep(t,dt,fl,st,e[4]||0,e[5]||0,mf,pred,wasCut);
   if(gentle){fl&=~2;st=Math.min(st,.35);} // no snare flash, and too soft to trigger the drop strobe
-  // Fast "nananana" roll in Auto Mix or Party: one color (no kicks, so it can't change), flashing nonstop.
+  // Fast "nananana" roll in Auto Mix or Party: flashing nonstop while the trippy look spins the color.
   // Each 8 keeps the ESP32 strobing for 320 ms
   if(rolling&&!gentle&&!boOn&&(autoMix()||curMode()===3)){fl&=~3;if(t-strT>=120){strT=t;fl|=8;}}
+  // The drop we knew was coming: flash for a second, unless the song is slow
+  if(hitDrop&&!boOn&&!cut&&!mood.slowBeat&&(autoMix()||curMode()===3)&&t-strT>=120){strT=t;fl|=8;}
+  sendShow(t,gentle||curMode()===2&&!autoMix()?0:rolling?1:again); // Kick Punch promises the user's own color
   accF|=fl;accS=Math.max(accS,st);
-  if(accF||t-lastAud>=25){tx([3,accF,Math.round(accS*255),lv(0),lv(3),lv(2)]);accF=accS=0;lastAud=t;}
+  if(lyOn)accF=accS=0; // the lyrics show paints the light itself
+  else if(accF||t-lastAud>=25){tx([3,accF,Math.round(accS*255),lv(0),lv(3),lv(2)]);accF=accS=0;lastAud=t;}
 }
 function onKick(t){
   lastReal=lastBeat=t;kt.push(t);if(kt.length>17)kt.shift();
@@ -452,6 +485,16 @@ function onKick(t){
     conf=inl.length/iv.length;period=inl.reduce((a,b)=>a+b,0)/inl.length;bpm=Math.round(60000/period);
     $('bpm').textContent=`${bpm} BPM${conf>.55?' \u2022 locked':''}`;
   }
+}
+
+// Trippiness, build-up and beat length for the ESP32, which keeps its own beat clock
+let showT=0,showSent='';
+function sendShow(t,trip){
+  if(lyOn||boOn)return;
+  const b=[6,Math.round(255*trip*$('trp').value/100),build,0,0],p=Math.round(conf>.55&&period?period:gate.gapMs);
+  b[1]&=~7;b[3]=p>>8;b[4]=p&255;
+  const s=b.join();
+  if(t-showT>=(s===showSent?500:50)){showT=t;showSent=s;tx(b);}
 }
 
 /* visualizer (24-Band Mel FFT or 4-Band Beats) */
@@ -498,16 +541,16 @@ function drawVizOnce(){
 function drawViz(){
   const need=srcKind;
   vizRaf=need?requestAnimationFrame(drawViz):0;
-  drawVizOnce();
+  drawVizOnce();drawSong();
 }
-addEventListener('resize',()=>{sizeViz();drawVizOnce();});
+addEventListener('resize',()=>{sizeViz();drawVizOnce();drawSong(true);});
 
 /* Beat Sync mood: slow or quiet music gets slow fades and no strobe; Auto Mix picks the mode (mood + mixer are created further down) */
 let slow=true,mixT=0,mixOn=false,beatHit=false,cut=false,rolling=false,strT=0;
-const autoMix=()=>$('bm').value==='7';
+const autoMix=()=>$('bm').value==='7'||$('bm').value==='9'; // Lyrics & Voice works like Auto Mix in instrumental parts with drums
 const curMode=()=>autoMix()?mixer.mode:+$('bm').value;
 const sendCfg=()=>{
-  if(boOn||cut)return; // starting beat mode would undo a blackout
+  if(boOn||cut||lyOn)return; // starting beat mode would undo a blackout or the lyrics show
   if(mixOn&&!autoMix())mixEnd();
   const m=curMode(),d=+$('bdc').value,g=+$('bgl').value;
   tx([2,m,slow?Math.max(d,85):d,Math.round((slow?Math.max(g,35):g)*2.55)]);
@@ -516,7 +559,7 @@ const sendCfg=()=>{
 function modeLabel(){
   if(!srcKind)return;
   const m=curMode(),name=autoMix()?$('bm').querySelector(`option[value="${m}"]`).textContent.split(/[:(]/)[0].trim():'syncing';
-  $('bst').textContent=SRC[srcKind][1]+' \u00b7 '+name+(slow?' \u00b7 slow':'');
+  $('bst').textContent=SRC[srcKind][1]+' \u00b7 '+name+(slow?' \u00b7 slow':repeat.amount>.4&&+$('trp').value?' \u00b7 trippy':'');
 }
 // Auto Mix colors go straight to the light; the user's own color stays in S.ch and is restored here
 function mixEnd(){if(mixOn){mixOn=false;clearOwn();tx([1,0,...S.ch]);}}
@@ -531,13 +574,271 @@ function moodStep(t,dt,fl,st,rms,pk,mf,pred,wasCut){
     return true;
   }
   if(live&&wasCut){mixEnd();sendCfg();}
+  if(lyricStep(t,dt,rms,live))return true;
   if(live&&autoMix()&&t-mixT>=100)send(mixer.color());
   return a.noStrobe;
+}
+
+/* ===== The song: which one, where we are in it, and what comes next ===== */
+// song: {src:'spotify'|'mp3', id, title, artist, dur, playing, at (performance.now() of second 0), pos, map, plan, whole}
+let song=null,mp3Song=null,songT=0,songBusy=false,songKey='',build=0,dropAt=-1e9;
+const NO_PLAN={sections:[],drops:[]};
+const songPos=t=>!song?null:song.src==='mp3'?mau.currentTime:song.playing?(t-song.at)/1000:song.pos;
+const songLive=()=>!!song&&(song.src==='mp3'?srcKind==='mp3'&&!mau.paused:song.playing&&!!srcKind&&srcKind!=='mp3');
+
+/* What we learned about a song stays in this browser: loudness and bass over time, never the audio itself */
+const MAPS_MAX=200;
+const mapList=()=>{try{return JSON.parse(localStorage.getItem('dmx_maps')||'[]')}catch{return[]}};
+function loadMap(id){const s=localStorage.getItem('dmx_map_'+id);return s?SongMaps.SongMap.load(s):null;}
+function saveMap(){
+  if(!song||!song.map||song.whole||!song.fresh)return;
+  const heard=song.map,m=new SongMaps.SongMap(heard.duration);
+  m.absorb(heard);m.absorb(song.old);
+  if(m.coverage<.1)return;
+  const ids=[...mapList().filter(i=>i!==song.id),song.id],text=m.save();
+  while(ids.length>MAPS_MAX)localStorage.removeItem('dmx_map_'+ids.shift());
+  for(;;){
+    try{localStorage.setItem('dmx_map_'+song.id,text);localStorage.setItem('dmx_maps',JSON.stringify(ids));break;}
+    catch{if(ids.length<2)return;localStorage.removeItem('dmx_map_'+ids.shift());} // full: forget the oldest song
+  }
+  song.fresh=false;
+}
+function setSong(s){
+  saveMap();
+  song=s;build=0;songKey='';mixer.looks={};
+  if(s&&!s.map){
+    s.old=loadMap(s.id);
+    s.map=new SongMaps.SongMap(s.dur);
+    s.plan=s.old?s.old.plan():NO_PLAN;
+  }
+  songLabel();drawSong(true);
+}
+function replan(){ // the song starts over: use what was learned this time too
+  const m=new SongMaps.SongMap(song.dur);m.absorb(song.map);m.absorb(song.old);
+  saveMap();song.old=m;song.map=new SongMaps.SongMap(song.dur);song.plan=m.plan();songKey='';songLabel();
+}
+function songLabel(){
+  $('sgn').textContent=song?`\u266a ${song.title}${song.artist?' \u00b7 '+song.artist:''}`:'No song yet';
+  $('sgm').hidden=!song;
+  if(!song){$('sgs').textContent='';return;}
+  const n=song.plan.drops.length,k=song.whole?1:song.old?song.old.coverage:0;
+  $('sgs').textContent=song.wait?'Reading the whole song...'
+    :k>=.9?`Knows the whole song: ${song.plan.sections.length} parts, ${n} big drop${n===1?'':'s'}.`
+    :k>=.25?`Knows ${Math.round(k*100)}% of this song and is learning the rest.`
+    :'First time hearing this song: learning it now. The next play is planned ahead.';
+}
+
+/* Spotify: the local helper (start-local-controller.command) asks the app on this Mac */
+async function pollSong(t){
+  songT=t;
+  if(!LOCAL||songBusy||srcKind==='mp3'||!$('spf').checked)return;
+  songBusy=true;
+  try{
+    const r=await fetch('/api/song',{signal:AbortSignal.timeout(65000)});
+    if(!r.ok)throw 0;
+    onSpotify(await r.json(),now());
+  }catch{if(!song)$('sgs').textContent='To follow Spotify, close this page and open it again with start-local-controller.command.';}
+  songBusy=false;
+}
+function onSpotify(d,t){
+  if(srcKind==='mp3'||!$('spf').checked)return;
+  if(!/^spotify:(track|local):/.test(d.id||'')||!(d.dur>20)){ // closed, an ad or a podcast
+    if(song&&song.src==='spotify'){setSong(null);lyClear();}
+    if(!song)$('sgs').textContent=d.state==='denied'?'macOS blocked reading Spotify. Allow it in System Settings > Privacy & Security > Automation > Terminal > Spotify.'
+      :d.state==='error'?'Spotify did not answer.':'Play something in the Spotify app and it shows up here.';
+    return;
+  }
+  const playing=d.state==='playing',at=t-d.pos*1000;
+  if(!song||song.src!=='spotify'||song.id!==d.id){
+    setSong({src:'spotify',id:d.id,title:d.title,artist:d.artist,dur:d.dur,playing,at,pos:d.pos});
+    lyFromSong({title:d.title,artist:d.artist});
+    return;
+  }
+  const off=at-song.at,steady=playing&&song.playing&&Math.abs(off)<250;
+  if(steady){song.map.confirm();song.at+=off*.25;}  // same spot as we thought: smooth out small differences
+  else{                                             // paused, resumed or moved
+    song.map.forget();
+    if(playing&&song.playing&&off>5000&&d.pos<10)replan();
+    song.at=at;songKey='';
+  }
+  song.playing=playing;song.pos=d.pos;
+}
+
+/* MP3: the whole file is there, so look at all of it before the first beat */
+async function songFromFile(f,tag){
+  const s=mp3Song={src:'mp3',id:`mp3:${f.name}:${f.size}`,title:(tag&&tag.title)||Lyrics.cleanName(f.name)||f.name,artist:(tag&&tag.artist)||'',
+    dur:mau.duration||1,map:new SongMaps.SongMap(mau.duration||1),plan:NO_PLAN,whole:true,wait:true};
+  setSong(s);
+  try{
+    if(f.size>60e6||mau.duration>1200)throw 0; // a long mix would need too much memory
+    const RATE=22050,buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await f.arrayBuffer());
+    const ctx=new OfflineAudioContext(2,buf.length,RATE),src=ctx.createBufferSource(),lp=ctx.createBiquadFilter(),all=ctx.createGain(),mrg=ctx.createChannelMerger(2);
+    src.buffer=buf;lp.type='lowpass';lp.frequency.value=130;lp.Q.value=.8;
+    for(const n of [all,lp]){n.channelCount=1;n.channelCountMode='explicit';src.connect(n);}
+    all.connect(mrg,0,0);lp.connect(mrg,0,1);mrg.connect(ctx.destination);src.start();
+    const out=await ctx.startRendering();
+    s.map=SongMaps.SongMap.fromSamples(out.getChannelData(0),out.getChannelData(1),RATE);
+    s.dur=s.map.duration;s.plan=s.map.plan();
+  }catch{s.failed=true;}
+  s.wait=false;
+  if(song===s){songKey='';songLabel();drawSong(true);if(s.failed)$('sgs').textContent='Could not read the whole file, so the light follows it live.';}
+}
+
+// Every audio frame: learn, and act on what the plan says. Returns true for a second after a known drop.
+function songStep(t,fullDb,strongKick){
+  build=0;
+  if(!songLive())return false;
+  const pos=songPos(t);
+  if(pos<0||pos>song.dur+1)return false;
+  if(fullDb>-70)song.heardT=t;
+  if(!song.whole&&t-(song.heardT||-1e9)<4000){song.map.hear(pos,fullDb,bands[0].db);song.fresh=true;} // long silence = the wrong tab is shared, not the song
+  const c=SongMaps.cue(song.plan,pos),line=ly.plan&&ly.synced?Lyrics.lineAt(ly.plan,pos+ly.off):-1;
+  // A new part of the song. Between two chorus lines it is still the chorus.
+  if(line>=0){song.chorus=ly.plan[line].chorus;song.sungT=t;}
+  else if(!ly.plan||t-(song.sungT||0)>5000)song.chorus=false;
+  const key=(song.chorus?'chorus':c.kind)+(song.chorus?'':c.section);
+  if(key!==songKey){
+    if(songKey&&(song.chorus||c.kind))mixer.enter(song.chorus?'chorus':c.kind);
+    // The loud part starts: leave the soft lyrics look now. If there really are no drums, it returns after 5 s
+    if(song.kind==='quiet'&&c.kind&&c.kind!=='quiet'){drums.drums=true;drums.low=0;}
+    song.kind=c.kind;songKey=key;
+  }
+  if(c.build>0){
+    if(!c.dark)build=Math.max(1,Math.round(c.build*254));
+    else build=255;
+    dropAt=-1e9;
+  }else if(c.sinceDrop<.2&&dropAt<0&&!strongKick)build=255; // the map is 0.2 s coarse: stay dark until the hit itself
+  else if(c.sinceDrop<1&&dropAt<0)dropAt=t;
+  if(c.sinceDrop>2)dropAt=-1e9;
+  return build===0&&t-dropAt<1000;
+}
+
+/* The song strip: loudness over time, colored by part, white = drops */
+const sg=$('sgm'),sx=sg.getContext('2d'),SGC={quiet:'#3b5bdb',groove:'#20a779',peak:'#e8590c'};
+let sgT=0;
+function drawSong(force){
+  const t=now();
+  if(!song||(!force&&t-sgT<200))return;
+  sgT=t;
+  const d=devicePixelRatio||1,W=Math.max(1,sg.clientWidth*d|0),H=34*d|0;
+  if(sg.width!==W||sg.height!==H){sg.width=W;sg.height=H;}
+  sx.clearRect(0,0,W,H);
+  const m=song.map,o=song.old,step=3*d;
+  let top=1;
+  for(let i=0;i<m.size;i++)top=Math.max(top,m.full[i],o?o.full[i]:0);
+  for(let x=0;x<W;x+=step){
+    const i=Math.min(m.size-1,x/W*m.size|0),v=m.full[i]||(o?o.full[i]:0),s=song.plan.sections.find(s=>i*SongMaps.CELL<s.end);
+    if(!v)continue;
+    const h=Math.max(2*d,(1-Math.min(60,top-v)/60)*(H-4*d));
+    sx.fillStyle=s?SGC[s.kind]:'#5b6680';sx.fillRect(x,H-h,step-d,h);
+  }
+  sx.fillStyle='#fff';
+  for(const p of song.plan.drops)sx.fillRect(p/song.dur*W-d,0,2*d,H);
+  const pos=songPos(t);
+  sx.fillStyle='#ffd000';sx.fillRect(Math.min(1,pos/song.dur)*W-d,0,2*d,H);
+}
+$('spf').addEventListener('change',()=>{if(!$('spf').checked&&song&&song.src==='spotify'){setSong(null);lyClear();}else pollSong(now());});
+setInterval(()=>{if(now()-songT>(document.hidden?20000:4000))pollSong(now());if(!srcKind)drawSong();},1000);
+
+/* Lyrics & Voice: soft colors that follow the sung lines, or just the voice when there are no timed lyrics.
+   Runs when picked, or inside Auto Mix when the song's timed lyrics are known and the music clearly has no drums. */
+let lyOn=false,lyLine=-1,lyT=0,lyLabel='';
+const ly={plan:null,synced:false,off:0,pos:0,hits:[],at:0,kind:'',req:0};
+const lyKind=()=>srcKind==='mp3'||(!srcKind&&song&&song.src==='mp3')?'mp3':song&&song.src==='spotify'?'spotify':'live';
+const lyPos=()=>(ly.kind==='mp3'?mau.currentTime-$('blt').value/1000:ly.kind==='spotify'?songPos(now())||0:ly.pos)+ly.off;
+function lyricStep(t,dt,rms,live){
+  const db=20*Math.log10(rms+1e-7),mode=$('bm').value;
+  const gone=lyT?Math.min(2000,t-lyT):0;lyT=t;
+  if(ly.kind==='live'&&ly.synced&&db>-60)ly.pos+=gone/1000; // tab or microphone: our own clock, which waits while the song is paused
+  let i=-1;
+  if(ly.plan&&ly.synced){
+    const pos=lyPos();i=Lyrics.lineAt(ly.plan,pos+.15); // start each color a touch early, the fade takes time
+    if(ly.kind==='live'&&pos>ly.plan[ly.plan.length-1].end+15){ly.synced=false;lyMsg('Song finished. For the next one, type its name and press Find.');}
+  }
+  if(i!==lyLine){lyLine=i;lyMark();}
+  const known=!!ly.plan&&ly.synced;
+  const want=live&&(mode==='9'?!(known&&i<0&&drums.drums===true):mode==='7'&&known&&drums.drums===false&&!build);
+  if(want!==lyOn){
+    lyOn=want;
+    if(want){voice.reset();lyLabel='';mixT=-1e9;} // the first paint below also ends the ESP32's beat mode
+    else if(live)sendCfg();
+  }
+  if(!lyOn)return false;
+  const line=i>=0?ly.plan[i]:null,s=voice.step(t,Math.max(bands[3].db,bands[1].db),db,line);
+  if(t-mixT>=40){
+    mixT=t;mixOn=true;saveOwn();
+    tx([1,1,Math.round(S.ch[0]*s.level),...s.rgb.map(Math.round),0,...S.ch.slice(5)]);
+  }
+  const l=line?(line.chorus?'lyrics \u00b7 chorus':'lyrics'):'following the voice';
+  if(l!==lyLabel){lyLabel=l;$('bst').textContent=SRC[srcKind][1]+' \u00b7 '+l;}
+  return true;
+}
+const lyMsg=m=>{$('lym').textContent=m;};
+function lyMark(){
+  const l=$('lyl');l.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));
+  const b=lyLine>=0&&l.children[lyLine];if(!b)return;
+  b.classList.add('on');
+  if(!l.matches(':hover'))l.scrollTop=b.offsetTop-l.offsetTop-l.clientHeight/2+b.offsetHeight/2; // hold still while the user is choosing a line
+}
+function lyClear(m){
+  ly.req++;ly.plan=null;ly.synced=false;ly.off=ly.pos=0;ly.hits=[];lyLine=-1;
+  $('lyl').textContent='';$('lyl').hidden=$('lyb').hidden=true;lyMsg(m||'');
+}
+function lyShow(k){
+  const h=ly.hits[k];ly.at=k;ly.off=ly.pos=0;lyLine=-1;
+  ly.plan=Lyrics.plan(Lyrics.parseLrc(h.lrc),h.duration);
+  ly.kind=lyKind();ly.synced=ly.kind!=='live'&&h.sure;
+  const l=$('lyl');l.textContent='';
+  ly.plan.forEach((x,i)=>{
+    const b=document.createElement('button');b.textContent=x.text;b.style.borderLeftColor=`rgb(${x.rgb})`;
+    b.onclick=()=>{ // "this line is being sung right now"
+      ly.off=0;ly.pos=0;ly.off=x.t-lyPos();ly.synced=true;lyLine=i;lyMark();
+      lyMsg(`${h.title} \u00b7 ${h.artist}. In time with the line you clicked.`);
+    };
+    l.appendChild(b);
+  });
+  l.hidden=$('lyb').hidden=false;$('lyn').hidden=ly.hits.length<2;l.scrollTop=0;
+  lyMsg(`${h.title} \u00b7 ${h.artist}. `+(ly.synced?`In time with ${ly.kind==='mp3'?'your MP3':'Spotify'}. If it is off, click the line being sung.`
+    :ly.kind!=='live'?'This version has a different length: click the line being sung.':'Click the line being sung to start.'));
+}
+async function lyFind(qs,words){
+  lyClear('Looking for lyrics...');
+  const id=ly.req,dur=lyKind()==='mp3'?mau.duration||0:song?song.dur:0;
+  try{
+    for(const q of qs){
+      const r=await fetch('https://lrclib.net/api/search?q='+encodeURIComponent(q),{signal:AbortSignal.timeout(20000)});
+      if(!r.ok)throw 0;
+      const hits=Lyrics.rank(await r.json(),words||q,dur).slice(0,12);
+      if(id!==ly.req)return; // another search or song started meanwhile
+      if(hits.length){ly.hits=hits;lyShow(0);return;}
+    }
+    lyMsg('No timed lyrics for this song. "Lyrics & Voice" follows the voice instead. You can also try another spelling.');
+  }catch{if(id===ly.req)lyMsg('Could not reach the lyrics service (it needs internet). "Lyrics & Voice" follows the voice instead.');}
+}
+const lySearch=()=>{const q=$('lyq').value.trim().slice(0,120);if(q)lyFind([q]);};
+$('lyf').onclick=lySearch;$('lyq').onkeydown=e=>{if(e.key==='Enter')lySearch();};
+$('lyn').onclick=()=>lyShow((ly.at+1)%ly.hits.length);
+$('lyx').onclick=()=>{$('lyq').value='';lyClear('Lyrics cleared.');};
+// Only the song name and singer are sent to the lyrics service
+function lyFromSong(tag,fileName=''){
+  const qs=Lyrics.queries(fileName,tag);
+  $('lyq').value=qs[0]||'';lyClear();
+  if(!$('lya').checked||!qs.length){lyMsg(qs.length?'Press Find to look for lyrics.':'Type the song name to look for lyrics.');return;}
+  lyFind(qs,[...qs,fileName].join(' '));
+}
+async function openMp3(f){
+  let tag=null;try{tag=Lyrics.readId3(await f.slice(0,262144).arrayBuffer());}catch{}
+  for(let n=0;n<50&&!(mau.duration>0);n++)await new Promise(r=>setTimeout(r,100)); // the length picks the right lyrics
+  if(mau.title!==f.name)return; // another file was opened meanwhile
+  songFromFile(f,tag);lyFromSong(tag,f.name);
 }
 const sendCfgT=throttle(sendCfg,60);
 const SRC={sys:['srcSys','System audio'],mp3:['srcMp3','MP3'],mic:['srcMic','Microphone']};
 function beginSync(kind){
   srcKind=kind;resetDet();
+  if(kind==='mp3'){if(mp3Song&&song!==mp3Song)setSong(mp3Song);}
+  else{if(song&&song.src==='mp3'){setSong(null);lyClear();}pollSong(now());}
+  if(ly.hits.length&&ly.kind!==lyKind())lyShow(ly.at); // another source: its position in the song is not known
   S.fx='beat';ui();sendCfg();
   $('bstop').hidden=false;$('bst').textContent=SRC[kind][1]+' \u00b7 syncing';
   for(const k in SRC)$(SRC[k][0]).classList.toggle('on',k===kind);
@@ -545,7 +846,7 @@ function beginSync(kind){
 }
 function stopBeat(silent){
   if(!srcKind)return;
-  const was=srcKind;srcKind=null;mixEnd();
+  const was=srcKind;saveMap();srcKind=null;lyOn=false;build=0;mixEnd();
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
   if(streamSrc){try{streamSrc.disconnect()}catch{}streamSrc=null;}
   if(was==='mp3'&&!mau.paused)mau.pause();
@@ -582,7 +883,8 @@ $('min').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   if(mp3Url)URL.revokeObjectURL(mp3Url);
   mp3Url=URL.createObjectURL(f);mau.src=mp3Url;mau.hidden=false;mau.title=f.name;e.target.value='';
-  startSrc('mp3');
+  mp3Song=null;if(song&&song.src==='mp3')setSong(null);lyClear();
+  startSrc('mp3');openMp3(f);
 };
 mau.onplay=()=>{if(srcKind!=='mp3'&&mp3Url)startSrc('mp3');};
 mau.onpause=()=>{if(srcKind==='mp3')$('bst').textContent='MP3 \u00b7 paused';};
@@ -593,8 +895,9 @@ $('bstop').onclick=()=>stopBeat();
 function beatLabels(){
   $('bsnv').textContent=$('bsn').value+'%';$('bdcv').textContent=$('bdc').value<30?'Punchy':$('bdc').value<70?'Medium':'Smooth';
   $('bglv').textContent=$('bgl').value+'%';$('bltv').textContent=$('blt').value+' ms';
+  $('trpv').textContent=+$('trp').value?$('trp').value+'%':'Off';
 }
-['bm','bsn','bdc','bgl','blt','blk'].forEach(id=>{
+['bm','bsn','bdc','bgl','blt','blk','trp','spf','lya'].forEach(id=>{
   const e=$(id),cb=e.type==='checkbox',v=localStorage.getItem('dmx_'+id);
   if(v!==null){if(cb)e.checked=v==='1';else e.value=v;}
   if(e.selectedIndex===-1)e.selectedIndex=0; // a saved mode that no longer exists
@@ -642,9 +945,11 @@ async function loadState(){
     if(own.length===N&&own.every(v=>v>=0&&v<=255))S.ch=own;
     else if(Array.isArray(d.c))for(let i=0;i<N;i++)S.ch[i]=d.c[i]??0;
     if(d.fx)S.fx=d.fx==='beat'?'none':d.fx;if(d.sp)S.sp=d.sp;httpOk=true;
+    $('fst').checked=!!d.fast;$('hz').textContent=d.hz?`(now ${d.hz})`:'';
   }catch{httpOk=false;}
   badge();renderFx();
 }
+$('fst').onchange=()=>tx([7,$('fst').checked?1:0]);
 async function loadWifi(){
   try{
     const w=await(await fetch(API()+'/api/wifi')).json();
@@ -682,7 +987,7 @@ if(LOCAL){
 /* ===== Music mood for Beat Sync ===== */
 // Keeps the sensitivity people had set in the former Auto DJ card, because Beat Sync always used it too
 let oldDj={};try{oldDj=JSON.parse(localStorage.getItem('dmx_dj_settings'))||{};}catch{}
-const mood=new MusicMood.MusicStateAnalyzer(oldDj.personality,oldDj.advanced&&oldDj.advanced.sensitivity),mixer=new MusicMood.BeatMixer(),gate=new BeatHits.BeatGate(),drop=new MusicMood.DropDetector(),roller=new BeatHits.RollDetector();
+const mood=new MusicMood.MusicStateAnalyzer(oldDj.personality,oldDj.advanced&&oldDj.advanced.sensitivity),mixer=new MusicMood.BeatMixer(),gate=new BeatHits.BeatGate(),drop=new MusicMood.DropDetector(),roller=new BeatHits.RollDetector(),repeat=new BeatHits.RepeatMeter(),drums=new Lyrics.DrumMeter(),voice=new Lyrics.VoiceShow();
 
 // Normalized music features
 function audioFeatures(t,dt,fl,st,fullRms,fullPeak,mf,pred){
@@ -708,21 +1013,19 @@ function audioFeatures(t,dt,fl,st,fullRms,fullPeak,mf,pred){
   return {
     energy,bass,mid,high,flux,brightness,punch,
     centroid:mf?mf.centroid:undefined,
-    rolloff:mf?mf.rolloff:undefined,
     flatness:mf?mf.flatness:undefined,
     spectralFlux:mf?mf.spectralFlux:undefined,
-    mfcc1:mf?(mf.mfcc[1]||0):undefined,
-    mfcc2:mf?(mf.mfcc[2]||0):undefined,
     beat:!!(fl&1),beatPredicted:pred,hit:beatHit,roll:rolling,cut,snare:!!(fl&2),hat:!!(fl&4),
     beatStrength:st,beatConfidence:conf,bpm,
     audioActive:fullDb>-64,timestamp:t
   };
 }
 // Closing the page during a show: leave the user's own color on, not whatever moment the show was at
-addEventListener('pagehide',()=>{mixEnd();});
+addEventListener('pagehide',()=>{saveMap();mixEnd();});
 
 renderFx();renSc();ui();badge();sizeViz();drawVizOnce();
-loadState();loadWifi();wsConnect();
+loadState();loadWifi();wsConnect();pollSong(now());
+if(!LOCAL)$('sgs').textContent='MP3 files work here. To follow the Spotify app, open the controller with start-local-controller.command on your Mac.';
 </script>
 </body>
 </html>

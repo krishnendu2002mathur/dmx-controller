@@ -6,8 +6,10 @@ An ESP32 + MAX485 DMX512 lighting controller with an embedded web interface, low
 
 ## Features
 
-- **Hardware DMX512-A Output (`UART2`):** Lock-safe FreeRTOS TX task generating compliant DMX512 breaks (110 µs), MAB (16 µs), and 512-channel frames at ~40 Hz via a MAX485 RS-485 transceiver.
+- **Hardware DMX512-A Output (`UART2`):** Lock-safe FreeRTOS TX task generating compliant DMX512 breaks (110 µs), MAB (16 µs), and 512-channel frames at ~43 Hz via a MAX485 RS-485 transceiver. Optional **Fast DMX**: 128 channels at 125 Hz, for lights that accept short frames.
 - **Beat Sync:** 7 beat modes plus **Auto Mix**, which picks the mode to suit the music. Slow fades when the beat slows down, blackout on sudden sound drops, nonstop flash on fast repeated beats.
+- **Knows the song:** follows the Spotify app on your Mac (song, position, timed lyrics) or reads a whole MP3, then plans build-ups, drops and choruses ahead.
+- **Trippy on repeating beats:** beat-locked color patterns that get stronger the longer a beat repeats.
 - **Musical Audio Analysis (Background-Tab Safe):**
   - Captures **System / Tab Audio** (YouTube, Spotify Web, etc. via `getDisplayMedia`), local **MP3/audio files**, or **Microphone**.
   - Runs an `AudioWorklet` on the audio thread (never throttled in background tabs) extracting 4-band onsets (`Kick`, `Snare`, `Hi-Hat`, `Mid`), BPM + Beat Lock, and **25-second song-reference dynamic loudness**, **spectral flux**, **transient punch (crest factor)**, and **spectral brightness**.
@@ -79,17 +81,21 @@ DMX/
 │   ├── esp32-dmx-v1.0.0.bin            # Archived baseline v1.0.0 firmware (for instant OTA rollback)
 │   └── esp32-dmx-v1.1.0.bin            # Auto-archived versioned firmware binary
 ├── src/
-│   └── main.cpp                        # ESP32 firmware: UART2 DMX512 TX, 25 effects, Beat Engine, HTTP :80, WS :81, OTA, NVS
+│   └── main.cpp                        # ESP32 firmware: UART2 DMX512 TX, 25 effects, HTTP :80, WS :81, OTA, NVS
 ├── include/
+│   ├── beat_engine.h                   # Beat Sync renderer: beat modes, beat clock, trippy looks (also runs in test/)
 │   ├── fw_version.h                    # Auto-generated FW_VERSION macro from VERSION
 │   └── web_ui.h                        # Auto-generated gzipped web UI byte array (do not edit manually)
 ├── web/
 │   ├── index.html                      # Web controller UI, AudioWorklet + Mel-FFT analyzer, OTA & Wi-Fi settings
 │   ├── mel_analyzer.js                 # 24-band Mel-FFT, MFCCs and spectral features
-│   ├── beat_hits.js                    # Picks real beats out of the detections, spots fast rolls
+│   ├── beat_hits.js                    # Picks real beats out of the detections, spots fast rolls and repeating patterns
+│   ├── song_map.js                     # Whole-song map: parts, drops, what comes next
+│   ├── lyrics.js                       # Timed lyrics and the Lyrics & Voice show
 │   ├── music_mood.js                   # Music states, slow-beat detection, Auto Mix, sound-drop detection
 │   └── start-local-controller.command  # macOS launcher serving web/ on http://localhost:8080 for System Audio capture
 └── tools/
+    ├── local_server.py                 # Serves web/ on localhost and reads the current song from the Spotify app (macOS)
     ├── release_firmware.py             # Pre/post build script: syncs include/fw_version.h & archives firmware/esp32-dmx-v<VER>.bin
     └── embed_web.py                    # Pre-build script: inlines JS modules, minifies & gzips into include/web_ui.h
 ```
@@ -148,15 +154,24 @@ To use **System / Tab Audio** on macOS/desktop:
 
 ---
 
+### Following Spotify
+
+1. Play music in the **Spotify app** on your Mac (not the web player) and open the controller with `web/start-local-controller.command`.
+2. The first time, macOS asks whether Terminal may control Spotify. Click **OK**. It is only used to read the song and position.
+3. Click **System / Tab Audio**, choose **Entire Screen** and turn on **"Also share system audio"**.
+
+Spotify does not offer its song analysis to new apps, so the light learns a song while it plays. The first play follows the music live plus the lyrics; from the second play on, drops are planned ahead. Only the song name and singer are sent to the lyrics service (lrclib.net). Turn off **Find by itself** to stop that.
+
 ### Light Reaction modes
 **Light Reaction** sets how the light follows the beat. **Auto Mix** moves through all seven modes to suit the music, changing about every 16 beats, and uses the full color spectrum. Pick a single mode to stay on it.
 
 When the beat slows down or the music goes quiet, every mode switches to slow fades with no strobe or snare flash. Normal effects return when the beat picks up.
 
-- **Fast repeated beat ("nananana"):** Auto Mix and Party hold one color and flash nonstop until it ends (at most 3 s).
+- **Repeating beat:** the light gets trippier the longer the same pattern goes on. Set how much with **Trippy on repeating beats**.
+- **Fast repeated beat ("nananana"):** Auto Mix and Party flash nonstop with spinning colors until it ends (at most 3 s).
 - **Sound suddenly drops by 80%:** the light goes completely dark until the sound returns.
 
-> **Warning:** strobe can trigger seizures in people with photosensitive epilepsy. Warn guests, or pick a Light Reaction without strobe such as Rainbow Groove.
+> **Warning:** strobe and fast color changes can trigger seizures in people with photosensitive epilepsy. Warn guests, or pick a Light Reaction without strobe such as Rainbow Groove and set **Trippy on repeating beats** to 0.
 
 ---
 
@@ -177,7 +192,7 @@ All effect buttons toggle ON/OFF on click:
 | Method & Path | Description |
 | --- | --- |
 | `GET /` | Serves gzipped single-file web controller UI |
-| `GET /api/dmx` | Returns current JSON state: `{"fx","sp","c":[...],"names":"..."}` |
+| `GET /api/dmx` | Returns current JSON state: `{"ver","hz","fast","fx","sp","c":[...],"names":"..."}` |
 | `POST /api/msg` | HTTP fallback for binary control protocol (`d=csv,bytes`) |
 | `POST /api/ota` | Multipart firmware `.bin` upload & automatic reboot |
 | `GET /api/wifi` | Returns current Wi-Fi mode (`STA`/`AP`), SSID, saved SSID, and IP |
@@ -192,6 +207,8 @@ All effect buttons toggle ON/OFF on click:
 | `5` | `[5]` | WebSocket only: this page takes control. While it keeps sending, other pages are ignored and get `[5]` back |
 | `2` | `[2, mode, decay, glow]` | Start / configure legacy ESP32 Beat Mode (`mode 0..6`) |
 | `3` | `[3, flags, strength, bass, mid, high]` | Stream legacy audio frame (`flags`: `1=kick`, `2=snare`, `4=hat`, `8=strobe burst`) |
+| `6` | `[6, trip, build, msHi, msLo]` | Beat show extras: trippiness, build-up to a drop (`255` = dark), ms between beats |
+| `7` | `[7, fast]` | DMX speed: `0` standard, `1` fast |
 | `4` | `[4, effectId, speed]` | Select built-in effect (`0=none`, `1..25=effects`, `speed 1..100`) |
 
 ---
