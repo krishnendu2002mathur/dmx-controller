@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP32 DMX</title>
+<style>
+:root{--bg:#0e1016;--p:#171b25;--p2:#11151f;--bd:#262d3f;--tx:#e9ecf5;--mu:#8b94ab;--ac:#4f8cff;--ok:#4ade80}
+*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}
+body{margin:0;padding:12px;background:var(--bg);color:var(--tx)}
+.w{max-width:780px;margin:0 auto;padding-bottom:28px}
+header,.r,.rh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.rh{justify-content:space-between}
+header{margin-bottom:12px}
+h1{font-size:1.15rem;margin:0}
+.b{font-size:.76rem;padding:4px 10px;border-radius:999px;background:#182b20;color:var(--ok);border:1px solid #285239}
+.b.y{background:#2d2614;color:#ffd27a;border-color:#5c4a20}
+.b.e{background:#331c22;color:#ff8594;border-color:#5f2734}
+.c{background:var(--p);border:1px solid var(--bd);border-radius:13px;padding:13px;margin-bottom:11px}
+.ct{font-size:.93rem;font-weight:700;margin:0 0 9px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mu{color:var(--mu);font-size:.8rem;font-weight:400}
+.rh{font-size:.84rem;margin-bottom:4px}
+.v{font-variant-numeric:tabular-nums;color:var(--ac);font-weight:600}
+button{border:1px solid var(--bd);background:#22293a;color:var(--tx);padding:8px 12px;border-radius:9px;cursor:pointer;font-weight:600;font-size:.82rem}
+button:hover{background:#2c354b}
+button.pr{background:#244580;border-color:#3a69bd;color:#e2ecff}
+button.dg{background:#3a1d26;border-color:#632839;color:#ff8696}
+button.dg.on{background:#b91c1c;border-color:#ff6b81;color:#fff;box-shadow:0 0 0 1px #ff6b8166}
+button.on{background:#2a5298;border-color:#5f9bff;color:#fff;box-shadow:0 0 0 1px #5f9bff55}
+.ver{font-size:.72rem;padding:2px 7px;border-radius:6px;background:#1a2234;border:1px solid var(--bd);color:var(--mu);font-weight:600}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:9px}
+.fx{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:7px;margin-bottom:8px}
+.fx button{padding:9px 6px;font-size:.8rem}
+.cat{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);margin:4px 0 5px}
+.ch{background:var(--p2);border:1px solid var(--bd);border-radius:9px;padding:9px 11px}
+input[type=range]{width:100%;height:8px;accent-color:var(--ac);cursor:pointer}
+input.rr{accent-color:#ff4f5e}input.gg{accent-color:#38d97c}input.bb{accent-color:#4f8cff}
+input[type=color]{width:44px;height:32px;border:1px solid var(--bd);border-radius:8px;background:none;padding:0;cursor:pointer}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--ac)}
+.sw{width:26px;height:26px;border-radius:7px;border:2px solid #ffffff28;cursor:pointer;padding:0}
+.pv{width:100%;height:10px;border-radius:999px;border:1px solid var(--bd);margin-top:8px;background:#000}
+input[type=text],input[type=password],select{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--bd);background:#0f131d;color:var(--tx);font-size:.86rem}
+.fd{margin-bottom:9px}.fd label{display:block;font-size:.78rem;color:var(--mu);margin-bottom:3px}
+details summary{cursor:pointer;font-weight:700;font-size:.93rem;list-style:none;display:flex;justify-content:space-between;align-items:center}
+details summary::-webkit-details-marker{display:none}
+.sb{margin-top:10px;padding-top:10px;border-top:1px solid var(--bd)}
+.dz{border:2px dashed #39445f;border-radius:11px;padding:14px;text-align:center;background:var(--p2);cursor:pointer;margin-bottom:9px}
+.dz.dr{border-color:var(--ac);background:#19243a}
+.bg{width:100%;height:10px;background:#0d1018;border-radius:999px;overflow:hidden;border:1px solid var(--bd);margin-top:7px}
+.bf{height:100%;width:0;background:linear-gradient(90deg,#4f8cff,#4ade80)}
+.dt{width:12px;height:12px;border-radius:50%;background:#262d3f;border:1px solid #3c4660;display:inline-block}
+.dt.h{background:#4ade80;box-shadow:0 0 12px #4ade80}
+.bts{display:inline-flex;gap:4px}.bts i{width:11px;height:11px;border-radius:50%;background:#262d3f;border:1px solid #3c4660}
+.bts i:first-child{width:15px;height:15px;margin-top:-2px}.bts i.h{background:#4ade80;border-color:#4ade80}.bts i:first-child.h{background:#ffd27a;border-color:#ffd27a}
+.nt{font-size:.8rem;line-height:1.45;color:#ffd28a;background:#2d2314;border:1px solid #5c4420;border-radius:9px;padding:9px 11px;margin-bottom:9px}
+.nt code{background:#0008;padding:1px 5px;border-radius:4px;color:#fff;user-select:all}
+audio{width:100%;height:34px;margin-bottom:8px}
+canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px solid var(--bd);border-radius:9px}
+.ms{margin-top:7px;font-size:.8rem;color:#9ec0ff;min-height:1em}
+#hostw input{width:170px;padding:5px 8px;font-size:.78rem}
+</style>
+</head>
+<body>
+<div class="w">
+<header>
+  <div class="r"><h1>ESP32 DMX512 Controller</h1><span class="ver" id="fwv">v1.9.0</span></div>
+  <div class="r"><span id="hostw" class="r" hidden><input id="host" type="text" title="ESP32 address"><button id="hostb" style="padding:5px 9px">Connect</button></span><span id="st" class="b">...</span></div>
+</header>
+
+<div class="c">
+  <div class="rh" style="margin-bottom:9px">
+    <div class="r"><input type="color" id="pk" value="#ffffff"><div class="r" id="sws" style="gap:6px"></div></div>
+    <div class="r"><button class="dg" id="bo">Blackout</button><button id="fw">Full White</button></div>
+  </div>
+  <div class="ch"><div class="rh"><span>CH 1 &middot; Brightness</span><span class="v" id="v0"></span></div><input id="s0" type="range" min="0" max="255" value="255"></div>
+  <div class="pv" id="pv"></div>
+</div>
+
+<div class="c">
+  <div class="ct"><span>Color &amp; Flicker</span><span class="mu" id="ml">Manual</span></div>
+  <div class="g">
+    <div class="ch"><div class="rh"><span>CH 2 &middot; Red</span><span class="v" id="v1"></span></div><input id="s1" class="rr" type="range" min="0" max="255"></div>
+    <div class="ch"><div class="rh"><span>CH 3 &middot; Green</span><span class="v" id="v2"></span></div><input id="s2" class="gg" type="range" min="0" max="255"></div>
+    <div class="ch"><div class="rh"><span>CH 4 &middot; Blue</span><span class="v" id="v3"></span></div><input id="s3" class="bb" type="range" min="0" max="255"></div>
+    <div class="ch"><div class="rh"><span>CH 5 &middot; Flicker Freq</span><span class="v" id="v4"></span></div><input id="s4" type="range" min="0" max="255"></div>
+  </div>
+  <details style="margin-top:9px">
+    <summary><span class="mu">Extra Channels (CH 6&ndash;8)</span><span class="mu">&#9662;</span></summary>
+    <div class="g" style="margin-top:9px">
+      <div class="ch"><div class="rh"><span>CH 6 &middot; Aux 1</span><span class="v" id="v5"></span></div><input id="s5" type="range" min="0" max="255"></div>
+      <div class="ch"><div class="rh"><span>CH 7 &middot; Aux 2</span><span class="v" id="v6"></span></div><input id="s6" type="range" min="0" max="255"></div>
+      <div class="ch"><div class="rh"><span>CH 8 &middot; Aux 3</span><span class="v" id="v7"></span></div><input id="s7" type="range" min="0" max="255"></div>
+    </div>
+  </details>
+</div>
+
+<div class="c">
+  <div class="ct"><span class="r">Beat Sync <span class="bts" id="bts" title="Beats of the bar. The first one is the 1."><i></i><i></i><i></i><i></i></span><span class="mu" id="bpm">-- BPM</span></span><span class="mu" id="bst">Idle</span></div>
+  <div class="r" style="margin-bottom:9px">
+    <button id="srcSys">&#128421; System / Tab Audio</button>
+    <button id="srcMp3">&#127925; MP3 File</button>
+    <button id="srcMic">&#127908; Microphone</button>
+    <button class="dg" id="bstop" hidden>Stop</button>
+    <input id="min" type="file" accept="audio/*,.mp3" hidden>
+  </div>
+  <div class="nt" id="verw" hidden></div>
+  <div class="nt" id="otherw" hidden>Another open controller page is running the light. Click here to take over, or close the other page.</div>
+  <div class="nt" id="secw" hidden></div>
+  <audio id="mau" controls hidden></audio>
+  <canvas id="viz"></canvas>
+  <div class="g" style="margin-top:9px">
+    <div class="fd" style="margin:0"><label for="bm">Light Reaction</label><select id="bm">
+      <option value="7">DJ: every beat has its color, new look when the music changes</option>
+      <option value="3">Party: like DJ, with stronger snare flashes</option>
+      <option value="0">Color Jump: red, green, blue, yellow on beats 1 to 4</option>
+      <option value="1">Random color on every kick</option>
+      <option value="2">Kick Punch (my color)</option>
+      <option value="4">Warm / Cool Swap</option>
+      <option value="5">Spectrum RGB (Bass / Mid / Treble)</option>
+      <option value="6">Rainbow Groove</option>
+    </select></div>
+    <div class="ch"><div class="rh"><span>Sensitivity</span><span class="v" id="bsnv"></span></div><input id="bsn" type="range" min="15" max="95" value="60"></div>
+    <div class="ch"><div class="rh"><span>Flash Decay</span><span class="v" id="bdcv"></span></div><input id="bdc" type="range" min="0" max="100" value="35"></div>
+    <div class="ch"><div class="rh"><span>Base Glow</span><span class="v" id="bglv"></span></div><input id="bgl" type="range" min="0" max="100" value="15"></div>
+    <div class="ch"><div class="rh"><span>Light Timing</span><span class="v" id="timv"></span></div><input id="tim" type="range" min="-150" max="350" step="5" value="0"></div>
+  </div>
+  <div class="r" style="margin-top:9px"><button id="one" disabled title="Tap this exactly on the first beat of a bar">Tap on the 1</button><button id="tst">Test timing</button><span class="mu" id="wfd"></span></div>
+  <div class="ms" id="bms"></div>
+</div>
+
+<div class="c">
+  <div class="ct"><span>Effects (click to toggle)</span><button id="fxs" style="padding:5px 10px;font-size:.76rem">All Off</button></div>
+  <div id="fxg"></div>
+  <div class="ch"><div class="rh"><span>Effect Speed</span><span class="v" id="spv"></span></div><input id="sp" type="range" min="1" max="100" value="50"></div>
+  <div class="rh" style="margin-top:10px"><span class="mu">Saved Scenes (right-click to delete)</span><button id="ss" style="padding:4px 9px;font-size:.74rem">+ Save Current</button></div>
+  <div class="r" id="sl" style="margin-top:6px"></div>
+</div>
+
+<div class="c">
+  <details><summary><span>Firmware Update (OTA)</span><span class="mu" id="ota-ver">Upload .bin</span></summary>
+  <div class="sb">
+    <div class="mu" style="margin-bottom:8px">Archived binaries live in <code>firmware/</code> (e.g. drop <code>esp32-dmx-v1.0.0.bin</code> here to revert).</div>
+    <div class="dz" id="odz"><div style="font-weight:600">Drop firmware.bin here or click</div><div class="mu" id="onm">No file selected</div><input id="oin" type="file" accept=".bin" hidden></div>
+    <button type="button" class="pr" id="oub" disabled>Upload &amp; Flash</button>
+    <div class="bg" id="obw" hidden><div class="bf" id="obf"></div></div>
+    <div class="ms" id="oms"></div>
+    <label class="r" style="cursor:pointer;font-size:.84rem;margin-top:8px"><input type="checkbox" id="fst">Fast DMX: 125 light updates a second instead of 43 <span class="mu" id="hz"></span></label>
+    <div class="mu" style="margin-top:4px">Turn it off if the light flickers or stops reacting. Some lights only accept the standard speed.</div>
+  </div></details>
+</div>
+
+<div class="c">
+  <details><summary><span>Wi-Fi Settings</span><span class="mu" id="wsm">Loading...</span></summary>
+  <div class="sb">
+    <div class="fd"><label>Nearby Networks</label><div class="r"><select id="wl" style="flex:1"><option value="">Click Scan...</option></select><button type="button" id="wsc">Scan</button></div></div>
+    <div class="fd"><label>SSID</label><input id="ws" type="text" placeholder="Wi-Fi name"></div>
+    <div class="fd"><label>Password</label><input id="wp" type="password" placeholder="Wi-Fi password"></div>
+    <div class="r"><button type="button" class="pr" id="wsv">Save &amp; Connect</button><button type="button" class="dg" id="wrs">Reset to AP</button></div>
+    <div class="ms" id="wms"></div>
+  </div></details>
+</div>
+</div>
+
+<!-- ?v= must match VERSION, so a browser never mixes this page with scripts it cached earlier -->
+<script src="beat_engine.js?v=1.9.0"></script>
+<script src="light_show.js?v=1.9.0"></script>
+<script>
+const PAGE_VER='1.9.0';
+const $=id=>document.getElementById(id),N=8,now=()=>performance.now();
+
+/* ===== Where is the ESP32? (page can be served by the ESP32 or from http://localhost) ===== */
+const LOCAL=location.protocol==='file:'||/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+let HOST=LOCAL?(localStorage.getItem('dmx_host')||'esp32-dmx.local'):location.host;
+const API=()=>LOCAL?'http://'+HOST:'';
+const WSU=()=>'ws://'+(LOCAL?HOST:location.hostname).replace(/:\d+$/,'')+':81/';
+const FORM={'Content-Type':'application/x-www-form-urlencoded'};
+
+/* ===== Effects catalogue (ids come from the ESP32 so they always match) ===== */
+const FXM={
+ rainbow:['Rainbow','Chill'],fade:['Color Fade','Chill'],pulse:['Breathe','Chill'],ocean:['Ocean','Chill'],
+ aurora:['Aurora','Chill'],sunset:['Sunset','Chill'],sunrise:['Sunrise','Chill'],warm:['Warm White','Chill'],candle:['Candle','Chill'],
+ party:['Party Jump','Party'],disco:['Disco','Party'],club:['Club Strobe','Party'],strobe:['Strobe','Party'],
+ police:['Police','Party'],cyber:['Neon Cyber','Party'],sparkle:['Sparkle','Party'],heartbeat:['Heartbeat','Party'],
+ fire:['Fire','Nature'],lava:['Lava','Nature'],lightning:['Lightning','Nature'],ice:['Ice','Nature'],matrix:['Matrix','Nature'],
+ rasta:['Rasta','Holiday'],halloween:['Halloween','Holiday'],xmas:['Christmas','Holiday']
+};
+let FXN=['none',...Object.keys(FXM),'beat'];
+const SW=['#ff0000','#ff6600','#ffd000','#00ff55','#00d9ff','#0044ff','#a800ff','#ff00aa','#ffffff'];
+const S={ch:[255,255,255,255,0,0,0,0],fx:'none',sp:50};
+const hx=n=>n.toString(16).padStart(2,'0');
+
+/* ===== Transport: WebSocket (fast) with HTTP fallback ===== */
+let ws=null,wsT=0,httpOk=true;
+function badge(){
+  const e=$('st');
+  if(ws&&ws.readyState===1){e.textContent='Live';e.className='b';}
+  else if(httpOk){e.textContent='HTTP';e.className='b y';}
+  else{e.textContent='Offline';e.className='b e';}
+}
+function wsConnect(){
+  clearTimeout(wsT);wsT=0;
+  if(ws){ws.onclose=null;try{ws.close()}catch{}}
+  try{ws=new WebSocket(WSU());ws.binaryType='arraybuffer';}catch{ws=null;wsT=setTimeout(wsConnect,3000);return;}
+  ws.onopen=()=>{badge();clk.length=0;for(let i=0;i<6;i++)setTimeout(ping,i*120);if(srcKind)takeControl();checkVersion();};
+  ws.onmessage=e=>{
+    if(!(e.data instanceof ArrayBuffer))return;
+    const b=new Uint8Array(e.data);
+    if(b[0]===5){otherPageMs=now();$('otherw').hidden=false;}
+    else if(b[0]===8)pong(b);
+  };
+  ws.onclose=()=>{badge();if(!wsT)wsT=setTimeout(wsConnect,2500);};
+}
+// With several controller pages open, the one used last runs the light (the ESP32 ignores the others meanwhile)
+let otherPageMs=-1e9,controlMs=-1e9;
+function takeControl(){controlMs=now();otherPageMs=-1e9;$('otherw').hidden=true;if(ws&&ws.readyState===1)ws.send(new Uint8Array([5]));}
+['pointerdown','keydown','input'].forEach(n=>addEventListener(n,()=>{if(now()-controlMs>500)takeControl();},true));
+setInterval(()=>{if(now()-otherPageMs>3000)$('otherw').hidden=true;},1000);
+async function checkVersion(){
+  try{const d=await(await fetch(API()+'/api/dmx')).json(),old=!!d.ver&&d.ver!==PAGE_VER;$('verw').hidden=!old;
+    if(old)$('verw').textContent=`This page is version ${PAGE_VER} but the light runs ${d.ver}. Reload this page.`;}catch{}
+}
+/* The ESP32's clock. Wi-Fi delays messages by 5 to 200 ms, so every light cue says WHEN it happens instead of "now".
+   Quick question-and-answer pairs show how far apart the two clocks are; the quickest ones are the most exact. */
+const clk=[];let pingN=0,pingAt=0,espOff=null,wifiMs=0;const pingT=new Map();
+function ping(){if(!ws||ws.readyState!==1)return;pingAt=now();pingN=pingN+1&255;pingT.set(pingN,pingAt);ws.send(new Uint8Array([8,pingN]));}
+function clockSample(t0,t1,esp){
+  clk.push({at:t1,rtt:t1-t0,off:esp-(t0+t1)/2});
+  while(clk.length>60||clk.length>8&&t1-clk[0].at>45000)clk.shift();
+  const best=[...clk].sort((a,b)=>a.rtt-b.rtt).slice(0,3).map(c=>c.off).sort((a,b)=>a-b);
+  espOff=best[best.length>>1];
+  const r=clk.map(c=>c.rtt).sort((a,b)=>a-b);wifiMs=r[r.length>>1]/2;
+}
+function pong(b){const t1=now(),t0=pingT.get(b[1]);pingT.delete(b[1]);if(t0===undefined||b.length<6)return;clockSample(t0,t1,((b[2]<<24|b[3]<<16|b[4]<<8|b[5])>>>0));}
+async function httpClock(){const t0=now();pingAt=t0;try{const d=await(await fetch(API()+'/api/dmx')).json();if(d.ms!==undefined)clockSample(t0,now(),d.ms);}catch{}}
+let hBusy=false,hCfg=null,hFx=null,hCh=null,hSet=null,hCue=[];
+function tx(b){
+  if(ws&&ws.readyState===1){ws.send(new Uint8Array(b));return;}
+  // HTTP fallback: keep only the newest message of each kind, merge beat events
+  switch(b[0]){
+    case 1: if(hCh)b[1]|=hCh[1]; if(b[1]){hFx=null;hCfg=null;} hCh=b; break;
+    case 2: hCfg=b; hFx=null; if(hCh)hCh[1]=0; break;
+    case 4: hFx=b; hCfg=null; if(hCh)hCh[1]=0; break;
+    case 7: case 12: hSet=b; break;
+    case 10: if(b[2]===2)return; hCue.push(b); if(hCue.length>6)hCue.shift(); break;
+  }
+  pump();
+}
+async function pump(){
+  if(hBusy)return;
+  const b=hCh||hFx||hCfg||hSet||hCue.shift();
+  if(!b)return;
+  if(b===hCh)hCh=null;else if(b===hFx)hFx=null;else if(b===hCfg)hCfg=null;else if(b===hSet)hSet=null;
+  hBusy=true;
+  try{const r=await fetch(API()+'/api/msg',{method:'POST',headers:FORM,body:'d='+b.join(',')});if(!r.ok)throw 0;httpOk=true;}
+  catch{httpOk=false;}
+  badge();hBusy=false;pump();
+}
+function throttle(fn,ms){let t=0,last=0;return()=>{if(t)return;t=setTimeout(()=>{t=0;last=now();fn();},Math.max(0,ms-(now()-last)));};}
+let chStop=0;
+const sendChT=throttle(()=>{const s=chStop;chStop=0;tx([1,s,...S.ch]);},25);
+function pushCh(stop){if(stop){chStop=1;S.fx='none';}sendChT();}
+const fxId=n=>Math.max(0,FXN.indexOf(n));
+const sendSpT=throttle(()=>{if(S.fx!=='none'&&S.fx!=='beat')tx([4,fxId(S.fx),S.sp]);},60);
+
+/* ===== UI ===== */
+function ui(){
+  for(let i=0;i<N;i++){
+    const v=S.ch[i];$('s'+i).value=v;
+    $('v'+i).textContent=i==0?`${v} (${Math.round(v*100/255)}%)`:(i==4&&!v?'0 (Off)':v);
+  }
+  $('pk').value=`#${hx(S.ch[1])}${hx(S.ch[2])}${hx(S.ch[3])}`;
+  const br=S.ch[0]/255;
+  $('pv').style.background=`rgb(${S.ch[1]*br|0},${S.ch[2]*br|0},${S.ch[3]*br|0})`;
+  $('sp').value=S.sp;$('spv').textContent=S.sp+'%';
+  $('ml').textContent=S.fx==='beat'?'Beat Sync':FXM[S.fx]?'Effect: '+FXM[S.fx][0]:'Manual';
+  document.querySelectorAll('#fxg button').forEach(b=>b.classList.toggle('on',b.dataset.f===S.fx));
+}
+function renderFx(){
+  const g=$('fxg');g.innerHTML='';
+  ['Chill','Party','Nature','Holiday'].forEach(cat=>{
+    const ks=Object.keys(FXM).filter(k=>FXM[k][1]===cat&&FXN.includes(k));
+    if(!ks.length)return;
+    g.insertAdjacentHTML('beforeend',`<div class="cat">${cat}</div>`);
+    const d=document.createElement('div');d.className='fx';
+    ks.forEach(k=>{const b=document.createElement('button');b.dataset.f=k;b.textContent=FXM[k][0];b.onclick=()=>setFx(k);d.appendChild(b);});
+    g.appendChild(d);
+  });
+  ui();
+}
+let boOn=false,boSnap=null;
+function clearBlackoutState(){boOn=false;boSnap=null;$('bo').classList.remove('on');$('bo').textContent='Blackout';}
+function setFx(n){
+  if(n!=='none'&&S.fx===n)n='none'; // toggle off when clicking active effect
+  clearBlackoutState();
+  stopBeat(true);S.fx=n;
+  if(n!=='none'&&!S.ch[0]){S.ch[0]=255;tx([1,0,...S.ch]);}
+  ui();tx([4,fxId(n),S.sp]);
+}
+const setRGB=h=>{S.ch[1]=parseInt(h.slice(1,3),16);S.ch[2]=parseInt(h.slice(3,5),16);S.ch[3]=parseInt(h.slice(5,7),16);};
+
+function onManualControl(isColor){
+  if(boOn){
+    clearBlackoutState();
+    if(srcKind){S.fx='beat';sendCfg();} // source kept running through blackout: resume Beat Sync
+  }
+  pushCh(isColor&&!srcKind);
+  ui();
+}
+for(let i=0;i<N;i++){
+  const el=$('s'+i);
+  el.oninput=()=>{S.ch[i]=+el.value;onManualControl(i>=1&&i<=3);};
+}
+$('pk').oninput=()=>{setRGB($('pk').value);onManualControl(true);};
+SW.forEach(h=>{
+  const b=document.createElement('button');b.className='sw';b.style.background=h;
+  b.onclick=()=>{setRGB(h);if(!S.ch[0])S.ch[0]=255;onManualControl(true);};
+  $('sws').appendChild(b);
+});
+$('bo').onclick=()=>{
+  if(!boOn){
+    boSnap={ch:S.ch.slice(),fx:S.fx};
+    boOn=true;
+    $('bo').classList.add('on');$('bo').textContent='Blackout: ON';
+    // Keep the audio source running so toggling off resumes without re-sharing the tab
+    S.ch[0]=0;S.ch[4]=0;S.fx='none';tx([1,1,...S.ch]);ui();
+  }else{
+    const snap=boSnap;
+    clearBlackoutState();
+    if(snap){
+      S.ch=snap.ch.slice();S.fx=snap.fx==='beat'?'none':snap.fx;
+      if(srcKind){S.fx='beat';tx([1,1,...S.ch]);sendCfg();}
+      else if(S.fx&&FXM[S.fx]){tx([1,0,...S.ch]);tx([4,fxId(S.fx),S.sp]);}
+      else{tx([1,1,...S.ch]);}
+    }
+    ui();
+  }
+};
+$('fw').onclick=()=>{clearBlackoutState();stopBeat(true);S.ch=[255,255,255,255,0,S.ch[5],S.ch[6],S.ch[7]];pushCh(true);ui();};
+$('fxs').onclick=()=>setFx('none');
+$('sp').oninput=()=>{S.sp=+$('sp').value;$('spv').textContent=S.sp+'%';sendSpT();};
+
+/* ===== Scenes (stored in this browser) ===== */
+const loadSc=()=>{try{return JSON.parse(localStorage.getItem('dmx_sc')||'[]')}catch{return[]}};
+function renSc(){
+  const sc=loadSc(),l=$('sl');l.innerHTML='';
+  if(!sc.length){l.innerHTML='<span class="mu">None yet</span>';return;}
+  sc.forEach((x,i)=>{
+    const b=document.createElement('button');b.textContent=x.n;
+    b.style.borderLeft=`4px solid rgb(${x.c[1]},${x.c[2]},${x.c[3]})`;
+    b.onclick=()=>{
+      if(x.f&&FXM[x.f]){stopBeat(true);S.ch=x.c.slice();S.sp=x.s||50;tx([1,0,...S.ch]);setFx(x.f);return;}
+      clearBlackoutState();S.ch=x.c.slice();
+      stopBeat(true);pushCh(true);ui();
+    };
+    b.oncontextmenu=e=>{e.preventDefault();if(confirm('Delete "'+x.n+'"?')){sc.splice(i,1);localStorage.setItem('dmx_sc',JSON.stringify(sc));renSc();}};
+    l.appendChild(b);
+  });
+}
+$('ss').onclick=()=>{
+  const n=prompt('Scene name:',FXM[S.fx]?FXM[S.fx][0]:'Scene');if(!n)return;
+  const sc=loadSc();sc.push({n:n.trim().slice(0,22),c:S.ch.slice(),f:FXM[S.fx]?S.fx:'none',s:S.sp});
+  localStorage.setItem('dmx_sc',JSON.stringify(sc));renSc();
+};
+
+/* ===================== BEAT SYNC =====================
+   sound -> BeatEngine (audio thread: drums, tempo, the "1") -> LightShow (what the light does) -> timed cues -> ESP32 */
+const WK=`${beatCore}
+const {BeatEngine}=beatCore();
+registerProcessor('ears',class extends AudioWorkletProcessor{
+  constructor(){super();this.e=new BeatEngine(sampleRate);this.port.onmessage=m=>{const d=m.data;if(d.reset)this.e.reset();if(d.sens!==undefined)this.e.sens=d.sens;if(d.one!==undefined)this.e.tapOne(d.one);}}
+  process(I){const c=I[0]&&I[0][0]||(this.z=this.z||new Float32Array(128)),ev=this.e.push(c,currentTime);if(ev.length)this.port.postMessage({at:currentTime+c.length/sampleRate,ev});return true}
+})`;
+const MP3_DELAY=.3;      // MP3 files: the light hears the song this much earlier than you do, so even surprises are on time
+const show=new LightShowLib.LightShow();
+let actx,inNode,ears=null,mp3Src,delayN,stream=null,streamSrc=null,srcKind=null,starting=false,mp3Url=null,testing=0;
+let last=null,vizRaf=0,vizCues=[];
+const mau=$('mau');
+const earsSay=m=>{if(ears)ears(m);};
+
+async function initAudio(){
+  if(!actx)actx=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  if(actx.state==='suspended')await actx.resume();
+  if(inNode)return;
+  inNode=actx.createGain();
+  const sink=actx.createGain();sink.gain.value=0;sink.connect(actx.destination);
+  if(actx.audioWorklet){
+    try{
+      await actx.audioWorklet.addModule(URL.createObjectURL(new Blob([WK],{type:'text/javascript'})));
+      const w=new AudioWorkletNode(actx,'ears',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
+      inNode.connect(w);w.connect(sink);
+      w.port.onmessage=e=>onEars(e.data);ears=m=>w.port.postMessage(m);
+    }catch(e){console.warn('AudioWorklet failed, using the slower way',e);}
+  }
+  if(!ears){ // page opened from the ESP32 (not a secure page): the browser has no AudioWorklet there
+    const eng=new(beatCore().BeatEngine)(actx.sampleRate),sp=actx.createScriptProcessor(512,1,1);let n=0;
+    sp.onaudioprocess=e=>{const x=e.inputBuffer.getChannelData(0),ev=eng.push(x,n/actx.sampleRate);n+=x.length;if(ev.length)onEars({at:n/actx.sampleRate,ev});};
+    inNode.connect(sp);sp.connect(sink);
+    ears=m=>{if(m.reset)eng.reset();if(m.sens!==undefined)eng.sens=m.sens;if(m.one!==undefined)eng.tapOne(m.one);};
+  }
+  earsSay({sens:$('bsn').value/100});
+  mp3Src=actx.createMediaElementSource(mau);
+  delayN=actx.createDelay(1);delayN.delayTime.value=MP3_DELAY;
+  mp3Src.connect(inNode);mp3Src.connect(delayN);delayN.connect(actx.destination);
+}
+
+/* When is a sound heard? Audio time -> this page's clock -> + the way to the speaker -> ESP32 clock */
+let mapB=[],mapMs=null;
+function mapClock(at){ // messages are sometimes late, never early: the earliest one tells the truth
+  const d=now()-at*1000,b=mapB[mapB.length-1],t=now();
+  if(!b||t-b.t>2000){mapB.push({t,d});if(mapB.length>6)mapB.shift();}else if(d<b.d)b.d=d;
+  mapMs=Math.min(...mapB.map(x=>x.d));
+}
+const speakerMs=()=>Math.max(0,Math.min(600,(actx.outputLatency||actx.baseLatency||0)*1000));
+const heardMs=t=>t*1000+mapMs+(testing?speakerMs():srcKind==='mp3'?MP3_DELAY*1000+speakerMs():srcKind==='sys'?speakerMs()-25:-15)+ +$('tim').value;
+function sendCue(c){
+  const at=heardMs(c.t);
+  if(c.kind<2||c.kind===4){vizCues=vizCues.filter(v=>v.id!==c.id);vizCues.push({id:c.id,at,rgb:c.kind===4?[255,255,255]:c.rgb,lv:c.lv,ms:c.ms||150});if(vizCues.length>30)vizCues.shift();}
+  if(espOff===null||c.kind===2&&ws&&ws.bufferedAmount>2000)return;
+  const t=Math.round(at+espOff)>>>0;
+  tx([10,c.id,c.kind,...c.rgb,Math.round(c.lv*255),Math.round(c.ms/8),t>>>24,t>>>16&255,t>>>8&255,t&255]);
+}
+function onEars(d){
+  mapClock(d.at);
+  if(now()-pingAt>1000)ws&&ws.readyState===1?ping():httpClock();
+  if(!srcKind||testing)return;
+  for(const m of d.ev){
+    const cues=show.feed(m);
+    if(m.e==='fr')onHeard(m);
+    if(!boOn&&S.fx==='beat')for(const c of cues)sendCue(c);
+  }
+}
+function resetDet(){show.reset();earsSay({reset:1});last=null;vizCues=[];mapB=[];$('bpm').textContent='-- BPM';setShow();}
+function setShow(){show.mode=+$('bm').value;show.decay=+$('bdc').value;show.glow=+$('bgl').value;show.own=S.ch.slice(1,4);earsSay({sens:$('bsn').value/100});}
+
+/* what the page shows */
+let uiT=0,oldBeat=-1;
+function onHeard(m){
+  last=m;
+  const t=now();
+  if(m.P&&m.locked){
+    const b=Math.floor(show.beatAt(m.t));
+    if(b!==oldBeat){
+      oldBeat=b;const pos=((b-show.one)%m.bar+m.bar)%m.bar,wait=Math.max(0,heardMs(show.timeOf(b))-t);
+      setTimeout(()=>{[...$('bts').children].forEach((e,i)=>e.classList.toggle('h',i===pos));},Math.min(wait,1000));
+    }
+  }
+  if(t-uiT<250)return;uiT=t;
+  $('one').disabled=!m.locked;
+  $('bpm').textContent=m.P?`${(60/m.P).toFixed(1)} BPM${m.locked?' \u2022 locked':' \u2022 finding the beat'}`:'listening...';
+  if(!m.locked)[...$('bts').children].forEach(e=>e.classList.remove('h'));
+  $('wfd').textContent=espOff===null?'Waiting for the light\'s clock...':`Wi-Fi delay ${Math.round(wifiMs)} ms, speaker ${Math.round(speakerMs())} ms (both corrected)`;
+  if(!boOn)$('bst').textContent=SRC[srcKind][1]+(srcKind==='mp3'&&mau.paused?' \u00b7 paused':show.cut.on?' \u00b7 dark (sound dropped)':m.locked?(show.drums?' \u00b7 on the beat':' \u00b7 no drums, slow fades'):' \u00b7 syncing');
+}
+
+/* visualizer: the sound, and above it what the light is doing */
+const cv=$('viz'),cx=cv.getContext('2d');
+function sizeViz(){const d=devicePixelRatio||1;cv.width=Math.max(1,cv.clientWidth*d);cv.height=72*d;}
+function drawVizOnce(){
+  const W=cv.width,H=cv.height,d=devicePixelRatio||1,t=now();
+  if(!W||!H)return;
+  cx.clearRect(0,0,W,H);
+  let hit=null;for(const c of vizCues)if(c.at<=t&&(!hit||c.at>hit.at))hit=c;
+  const lv=hit?Math.max($('bgl').value/100,hit.lv*Math.exp(-(t-hit.at)/hit.ms)):0;
+  cx.fillStyle='#192030';cx.fillRect(0,0,W,9*d);
+  if(hit&&srcKind){cx.globalAlpha=Math.min(1,lv);cx.fillStyle=`rgb(${hit.rgb})`;cx.fillRect(0,0,W,9*d);cx.globalAlpha=1;}
+  const mel=last&&srcKind?last.mel:new Array(23).fill(0),n=mel.length,pad=5*d,top=14*d,bh=H-18*d,bw=(W-pad*2)/n;
+  for(let i=0;i<n;i++){
+    const v=mel[i],h=Math.max(2*d,bh*v),x=pad+i*bw+1.5*d,w=Math.max(2*d,bw-3*d);
+    cx.fillStyle='#192030';cx.fillRect(x,top,w,bh);
+    cx.fillStyle=`hsl(${225-i/(n-1)*220|0},90%,${48+v*18|0}%)`;cx.fillRect(x,top+bh-h,w,h);
+  }
+}
+function drawViz(){vizRaf=srcKind?requestAnimationFrame(drawViz):0;drawVizOnce();}
+addEventListener('resize',()=>{sizeViz();drawVizOnce();});
+
+const sendCfg=()=>{if(!boOn){tx([2]);show.sentLv=-1;show.washBar=-1;}};
+const SRC={sys:['srcSys','System audio'],mp3:['srcMp3','MP3'],mic:['srcMic','Microphone']};
+function beginSync(kind){
+  srcKind=kind;resetDet();
+  S.fx='beat';ui();tx([1,0,...S.ch]);sendCfg();
+  $('bstop').hidden=false;$('bst').textContent=SRC[kind][1]+' \u00b7 syncing';
+  for(const k in SRC)$(SRC[k][0]).classList.toggle('on',k===kind);
+  sizeViz();if(!vizRaf)vizRaf=requestAnimationFrame(drawViz);
+}
+function stopBeat(silent){
+  endTest();
+  if(!srcKind)return;
+  const was=srcKind;srcKind=null;
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  if(streamSrc){try{streamSrc.disconnect()}catch{}streamSrc=null;}
+  if(was==='mp3'&&!mau.paused)mau.pause();
+  $('bstop').hidden=true;$('one').disabled=true;$('bst').textContent='Idle';$('bpm').textContent='-- BPM';
+  [...$('bts').children].forEach(e=>e.classList.remove('h'));
+  for(const k in SRC)$(SRC[k][0]).classList.remove('on');
+  if(!silent){S.fx='none';ui();tx([1,1,...S.ch]);}
+}
+async function startSrc(kind){
+  if(starting)return;starting=true;$('bms').textContent='';
+  try{
+    if(kind!=='mp3'&&!isSecureContext)throw new Error('This page is not a secure context, so the browser blocks audio capture. See the yellow box above.');
+    stopBeat(true);
+    await initAudio();
+    if(kind==='mp3')await mau.play();
+    else{
+      const md=navigator.mediaDevices,ac={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+      if(!md||(kind==='sys'&&!md.getDisplayMedia))throw new Error(kind==='sys'?'This browser cannot capture tab/system audio. Use Chrome or Edge on a computer.':'Microphone not available in this browser.');
+      const s=kind==='sys'
+        ?await md.getDisplayMedia({video:{frameRate:{ideal:1,max:5},width:{ideal:320},height:{ideal:240}},audio:ac,systemAudio:'include',selfBrowserSurface:'exclude',surfaceSwitching:'include',preferCurrentTab:false})
+        :await md.getUserMedia({audio:ac});
+      const at=s.getAudioTracks();
+      if(!at.length){s.getTracks().forEach(t=>t.stop());throw new Error('No audio was shared. In the picker choose a Chrome Tab (e.g. YouTube / Spotify Web) with "Also share tab audio" ON, or Entire Screen with "Also share system audio" ON.');}
+      stream=s;at[0].onended=()=>stopBeat();
+      streamSrc=actx.createMediaStreamSource(new MediaStream(at));streamSrc.connect(inNode);
+    }
+    beginSync(kind);
+  }catch(e){$('bms').textContent=e.name==='NotAllowedError'?'Capture was cancelled or blocked.':(e.message||String(e));}
+  starting=false;
+}
+
+/* The user knows better which beat is the 1. The tap is heard with the ear, so take off the way to the speaker. */
+$('one').onpointerdown=()=>{if(last&&mapMs!==null)earsSay({one:(now()-heardMs(0))/1000});};
+
+/* Clicks and flashes at the same moment. Off for you? Move Light Timing until they are together. */
+async function startTest(){
+  stopBeat(true);await initAudio();mapB=[];
+  $('tst').classList.add('on');$('tst').textContent='Stop test';
+  $('bms').textContent='Click and flash should be together. Flash too early: move Light Timing right. Too late: move it left.';
+  S.fx='beat';ui();testing=1;tx([2]);
+  await new Promise(r=>setTimeout(r,700)); // learn the clocks first
+  let at=actx.currentTime+.4,n=0;const g=testing=Math.random();
+  const step=()=>{
+    if(testing!==g)return;
+    while(at<actx.currentTime+.6){
+      const o=actx.createOscillator(),v=actx.createGain();o.frequency.value=n%4?1100:1700;
+      v.gain.setValueAtTime(.5,at);v.gain.exponentialRampToValueAtTime(.001,at+.05);o.connect(v);v.connect(actx.destination);o.start(at);o.stop(at+.06);
+      sendCue({id:n%200+1,kind:0,t:at,rgb:n%4?[0,60,255]:[255,255,255],lv:1,ms:70});
+      sendCue({id:250,kind:2,t:at-.3,rgb:[0,0,0],lv:0,ms:40});
+      at+=.6;n++;
+    }
+    if(n>100)endTest();else setTimeout(step,100);
+  };
+  step();
+}
+function endTest(){if(!testing)return;testing=0;$('tst').classList.remove('on');$('tst').textContent='Test timing';$('bms').textContent='';S.fx='none';ui();tx([1,1,...S.ch]);}
+$('tst').onclick=()=>testing?endTest():startTest();
+$('srcSys').onclick=()=>startSrc('sys');
+$('srcMic').onclick=()=>startSrc('mic');
+$('srcMp3').onclick=()=>$('min').click();
+$('min').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(mp3Url)URL.revokeObjectURL(mp3Url);
+  mp3Url=URL.createObjectURL(f);mau.src=mp3Url;mau.hidden=false;mau.title=f.name;e.target.value='';
+  startSrc('mp3');
+};
+mau.onplay=()=>{if(srcKind!=='mp3'&&mp3Url)startSrc('mp3');};
+mau.onseeked=()=>{if(srcKind==='mp3')resetDet();};
+mau.onended=()=>stopBeat();
+$('bstop').onclick=()=>stopBeat();
+
+/* Beat settings live on the ESP32, so every phone and computer starts with the same ones. This browser keeps a copy. */
+const SET=['bm','bsn','bdc','bgl','tim'];
+function beatLabels(){
+  $('bsnv').textContent=$('bsn').value+'%';$('bdcv').textContent=$('bdc').value<30?'Punchy':$('bdc').value<70?'Medium':'Smooth';
+  const t=+$('tim').value;
+  $('bglv').textContent=$('bgl').value+'%';$('timv').textContent=t?Math.abs(t)+' ms '+(t>0?'later':'earlier'):'automatic';
+}
+const saveSet=throttle(()=>tx([12,1,...SET.map(id=>id==='tim'?Math.round((+$('tim').value+150)/5):+$(id).value)]),400);
+function applySet(id,v){const e=$(id),was=e.value;e.value=v;if(e.selectedIndex===-1)e.value=was;}
+let hadSet=false; // this browser has settings of its own, from an earlier version
+SET.forEach(id=>{
+  const e=$(id),v=localStorage.getItem('dmx_'+id);
+  if(v!==null){applySet(id,v);hadSet=true;}
+  e.addEventListener(e.tagName==='SELECT'?'change':'input',()=>{localStorage.setItem('dmx_'+id,e.value);beatLabels();setShow();saveSet();});
+});
+beatLabels();
+function syncSet(ui){
+  // The settings made on http://localhost with an older version become everybody's settings, once
+  if(hadSet&&(!ui[0]||LOCAL&&!localStorage.getItem('dmx_set19'))){localStorage.setItem('dmx_set19','1');saveSet();return;}
+  if(!ui[0])return;
+  if(LOCAL)localStorage.setItem('dmx_set19','1');
+  SET.forEach((id,i)=>{applySet(id,id==='tim'?ui[i+1]*5-150:ui[i+1]);localStorage.setItem('dmx_'+id,$(id).value);});
+  beatLabels();setShow();
+}
+$('fst').onchange=()=>tx([7,$('fst').checked?1:0]);
+if(!isSecureContext){
+  const o=location.origin;
+  $('secw').innerHTML=`<b>System / Tab audio and Microphone need a secure page.</b> MP3 works right here. To capture audio, either:<br>
+  &bull; On your Mac, double-click <code>web/start-local-controller.command</code> in the DMX project and use the page it opens (http://localhost:8080), or<br>
+  &bull; In Chrome open <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>, add <code>${o}</code>, set Enabled, then Relaunch.`;
+  $('secw').hidden=false;
+}
+
+/* ===== OTA ===== */
+let oFile=null;
+const setO=f=>{if(!f)return;oFile=f;$('onm').textContent=`${f.name} (${(f.size/1024).toFixed(1)} KB)`;$('oub').disabled=false;$('oms').textContent='';};
+$('odz').onclick=()=>$('oin').click();$('oin').onchange=e=>setO(e.target.files[0]);
+$('odz').ondragover=e=>{e.preventDefault();$('odz').classList.add('dr');};
+$('odz').ondragleave=()=>$('odz').classList.remove('dr');
+$('odz').ondrop=e=>{e.preventDefault();$('odz').classList.remove('dr');setO(e.dataTransfer.files[0]);};
+$('oub').onclick=()=>{
+  if(!oFile)return;stopBeat(true);
+  const fd=new FormData();fd.append('fw',oFile,oFile.name);
+  $('oub').disabled=true;$('obw').hidden=false;$('obf').style.width='0%';
+  $('oms').textContent='Uploading... do not power off.';
+  const x=new XMLHttpRequest();x.open('POST',API()+'/api/ota',true);
+  x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);$('obf').style.width=p+'%';$('oms').textContent=`Uploading ${p}% (${e.loaded/1024|0}/${e.total/1024|0} KB)`;}};
+  x.onload=()=>{if(x.status===200){$('obf').style.width='100%';$('oms').textContent='Done! Rebooting... reloading in 8 s.';setTimeout(()=>location.reload(),8000);}else{$('oms').textContent='Failed: '+(x.responseText||x.statusText);$('oub').disabled=false;}};
+  x.onerror=()=>{$('oms').textContent='Interrupted. Wait a moment and reload.';$('oub').disabled=false;};
+  x.send(fd);
+};
+
+/* ===== State + Wi-Fi ===== */
+async function loadState(){
+  try{
+    const d=await(await fetch(API()+'/api/dmx')).json();
+    if(d.ver){$('fwv').textContent='v'+d.ver;$('ota-ver').textContent='Running v'+d.ver+' · Upload .bin';}
+    if(d.names)FXN=d.names.split(',');
+    const own=(localStorage.getItem('dmx_own')||'').split(',').map(Number); // Auto Mix of older versions left its last color on the light
+    if(own.length===N&&own.every(v=>v>=0&&v<=255)){S.ch=own;tx([1,0,...S.ch]);}
+    else if(Array.isArray(d.c))for(let i=0;i<N;i++)S.ch[i]=d.c[i]??0;
+    if(d.fx)S.fx=d.fx==='beat'?'none':d.fx;if(d.sp)S.sp=d.sp;httpOk=true;localStorage.removeItem('dmx_own');
+    if(Array.isArray(d.ui))syncSet(d.ui);
+    $('fst').checked=!!d.fast;$('hz').textContent=d.hz?`(now ${d.hz})`:'';
+  }catch{httpOk=false;}
+  badge();renderFx();
+}
+async function loadWifi(){
+  try{
+    const w=await(await fetch(API()+'/api/wifi')).json();
+    $('wsm').textContent=w.mode==='STA'?`Wi-Fi: ${w.ssid} (${w.ip})`:`AP: ${w.ap} (${w.ip})`;
+    if(w.saved&&!$('ws').value)$('ws').value=w.saved;
+  }catch{$('wsm').textContent='Unavailable';}
+}
+$('wsc').onclick=async()=>{
+  $('wms').textContent='Scanning...';
+  try{
+    const ns=await(await fetch(API()+'/api/wifi/scan')).json();
+    $('wl').innerHTML='<option value="">-- Select --</option>';
+    ns.forEach(n=>{const o=document.createElement('option');o.value=n.s;o.textContent=`${n.s} (${n.r} dBm${n.e?', locked':''})`;$('wl').appendChild(o);});
+    $('wms').textContent=`Found ${ns.length} network(s).`;
+  }catch{$('wms').textContent='Scan failed.';}
+};
+$('wl').onchange=()=>{if($('wl').value)$('ws').value=$('wl').value;};
+$('wsv').onclick=async()=>{
+  const s=$('ws').value.trim();if(!s){$('wms').textContent='Enter SSID.';return;}
+  $('wms').textContent='Saving & rebooting...';
+  try{const r=await fetch(API()+'/api/wifi',{method:'POST',headers:FORM,body:`ssid=${encodeURIComponent(s)}&pass=${encodeURIComponent($('wp').value)}`});$('wms').textContent=await r.text();}
+  catch{$('wms').textContent='Rebooting... open http://esp32-dmx.local';}
+};
+$('wrs').onclick=async()=>{
+  $('wms').textContent='Resetting to AP mode...';
+  try{const r=await fetch(API()+'/api/wifi/reset',{method:'POST'});$('wms').textContent=await r.text();}
+  catch{$('wms').textContent='Rebooting into AP mode (ESP32-DMX)...';}
+};
+
+if(LOCAL){
+  $('hostw').hidden=false;$('host').value=HOST;
+  $('hostb').onclick=()=>{HOST=$('host').value.trim()||'esp32-dmx.local';localStorage.setItem('dmx_host',HOST);wsConnect();loadState();loadWifi();};
+}
+
+// Closing the page during a show: leave the user's own color on, not whatever moment the show was at
+addEventListener('pagehide',()=>{if(srcKind||testing)tx([1,1,...S.ch]);});
+
+renderFx();renSc();ui();badge();sizeViz();drawVizOnce();
+loadState();loadWifi();wsConnect();
+</script>
+</body>
+</html>
