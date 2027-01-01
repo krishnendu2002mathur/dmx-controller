@@ -28,19 +28,7 @@ button.pr{background:#244580;border-color:#3a69bd;color:#e2ecff}
 button.dg{background:#3a1d26;border-color:#632839;color:#ff8696}
 button.dg.on{background:#b91c1c;border-color:#ff6b81;color:#fff;box-shadow:0 0 0 1px #ff6b8166}
 button.on{background:#2a5298;border-color:#5f9bff;color:#fff;box-shadow:0 0 0 1px #5f9bff55}
-.pill{font-size:.76rem;padding:4px 10px;border-radius:999px;font-weight:700;letter-spacing:.04em;border:1px solid var(--bd);background:#1b2233;color:#cdd7f5}
-.pill.st-AMBIENT{background:#122042;color:#7cb2ff;border-color:#26468a}
-.pill.st-GROOVE{background:#281642;color:#d696ff;border-color:#5b2d96}
-.pill.st-BUILD_UP{background:#401a28;color:#ff85a2;border-color:#8a2c4a}
-.pill.st-PEAK{background:#4a1414;color:#ff6b6b;border-color:#a82424}
-.pill.st-BREAKDOWN{background:#141e38;color:#8ea6e8;border-color:#2b3e70}
-.pill.st-OUTRO{background:#181a28;color:#9ea6bd;border-color:#34394f}
-.cpill{font-size:.73rem;padding:3px 9px;border-radius:999px;font-weight:700;border:1px solid var(--bd);background:#151d2e;color:#cfe2ff}
-.oc-box{background:var(--p2);border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:10px}
-.oc-box canvas{height:126px;margin-bottom:8px;background:#0b0e15}
 .ver{font-size:.72rem;padding:2px 7px;border-radius:6px;background:#1a2234;border:1px solid var(--bd);color:var(--mu);font-weight:600}
-.dbg{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.75rem;line-height:1.5;background:#0b0e15;border:1px solid var(--bd);border-radius:9px;padding:9px 10px;color:#b8c7e8;white-space:pre-wrap}
-.swm{width:22px;height:22px;border-radius:6px;border:1px solid #ffffff33;display:inline-block;vertical-align:middle}
 .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:9px}
 .fx{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:7px;margin-bottom:8px}
 .fx button{padding:9px 6px;font-size:.8rem}
@@ -68,13 +56,17 @@ details summary::-webkit-details-marker{display:none}
 audio{width:100%;height:34px;margin-bottom:8px}
 canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px solid var(--bd);border-radius:9px}
 .ms{margin-top:7px;font-size:.8rem;color:#9ec0ff;min-height:1em}
+.ly{max-height:190px;overflow-y:auto;margin-top:7px;border:1px solid var(--bd);border-radius:9px;background:#0d1018}
+.ly button{display:block;width:100%;text-align:left;border:0;border-left:4px solid;border-radius:0;background:none;font-weight:400;padding:6px 10px;color:var(--mu)}
+.ly button:hover{background:#1b2233}.ly button.on{background:#22293a;color:#fff;font-weight:700;box-shadow:none}
+#sgm{height:34px;margin-top:6px}
 #hostw input{width:170px;padding:5px 8px;font-size:.78rem}
 </style>
 </head>
 <body>
 <div class="w">
 <header>
-  <div class="r"><h1>ESP32 DMX512 Controller</h1><span class="ver" id="fwv">v1.1.0</span></div>
+  <div class="r"><h1>ESP32 DMX512 Controller</h1><span class="ver" id="fwv">v1.8.0</span></div>
   <div class="r"><span id="hostw" class="r" hidden><input id="host" type="text" title="ESP32 address"><button id="hostb" style="padding:5px 9px">Connect</button></span><span id="st" class="b">...</span></div>
 </header>
 
@@ -114,11 +106,14 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
     <button class="dg" id="bstop" hidden>Stop</button>
     <input id="min" type="file" accept="audio/*,.mp3" hidden>
   </div>
+  <div class="nt" id="verw" hidden></div>
+  <div class="nt" id="otherw" hidden>Another open controller page is running the light. Click here to take over, or close the other page.</div>
   <div class="nt" id="secw" hidden></div>
   <audio id="mau" controls hidden></audio>
   <canvas id="viz"></canvas>
   <div class="g" style="margin-top:9px">
     <div class="fd" style="margin:0"><label for="bm">Light Reaction</label><select id="bm">
+      <option value="7">Auto Mix: all modes, follows the music</option>
       <option value="0">Color Jump on Kick</option>
       <option value="1">Random Color on Kick</option>
       <option value="2">Kick Punch (my color)</option>
@@ -126,107 +121,28 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
       <option value="4">Warm / Cool Swap</option>
       <option value="5">Spectrum RGB (Bass / Mid / Treble)</option>
       <option value="6">Rainbow Groove</option>
+      <option value="9">Lyrics &amp; Voice (slow songs)</option>
     </select></div>
     <div class="ch"><div class="rh"><span>Sensitivity</span><span class="v" id="bsnv"></span></div><input id="bsn" type="range" min="15" max="95" value="60"></div>
     <div class="ch"><div class="rh"><span>Flash Decay</span><span class="v" id="bdcv"></span></div><input id="bdc" type="range" min="0" max="100" value="35"></div>
     <div class="ch"><div class="rh"><span>Base Glow</span><span class="v" id="bglv"></span></div><input id="bgl" type="range" min="0" max="100" value="30"></div>
     <div class="ch"><div class="rh"><span>MP3 Light Lead</span><span class="v" id="bltv"></span></div><input id="blt" type="range" min="0" max="300" step="10" value="60"></div>
+    <div class="ch"><div class="rh"><span>Trippy on repeating beats</span><span class="v" id="trpv"></span></div><input id="trp" type="range" min="0" max="100" step="5" value="80"></div>
     <label class="ch r" style="cursor:pointer;font-size:.84rem"><input type="checkbox" id="blk" checked>Beat Lock &middot; fill missed beats from BPM</label>
   </div>
   <div class="ms" id="bms"></div>
-</div>
-
-<!-- Intelligent DJ Lighting Director -->
-<div class="c" id="dj-card">
-  <div class="ct">
-    <span class="r">DJ Lighting Director <span id="dj-state" class="pill st-AMBIENT">AMBIENT</span> <span id="oc-pill" class="cpill">C0 &middot; Deep Ambient</span> <span id="dj-swatch" class="swm"></span></span>
-    <button id="dj-toggle" class="pr">Auto DJ: OFF</button>
+  <div class="ch" style="margin-top:9px">
+    <div class="rh"><span id="sgn">No song yet</span><label class="r mu" style="cursor:pointer"><input type="checkbox" id="spf" checked>Follow the Spotify app</label></div>
+    <canvas id="sgm" hidden></canvas>
+    <div class="ms" id="sgs" role="status"></div>
   </div>
-  <div class="rh" style="margin-bottom:9px">
-    <span class="mu">Active Effect: <b id="dj-fx" style="color:var(--tx)">Idle</b></span>
-    <div class="r">
-      <button id="dj-mo" style="padding:5px 10px;font-size:.76rem">Manual Override: OFF</button>
-      <button id="dj-resume" class="pr" style="padding:5px 10px;font-size:.76rem" hidden>Resume Auto DJ</button>
-    </div>
+  <div class="ch" style="margin-top:9px">
+    <div class="rh"><span>Lyrics</span><label class="r mu" style="cursor:pointer"><input type="checkbox" id="lya" checked>Find by itself</label></div>
+    <div class="r" style="flex-wrap:nowrap"><input id="lyq" type="text" placeholder="Song name and singer" aria-label="Song name and singer"><button id="lyf">Find</button></div>
+    <div class="ms" id="lym" role="status">Spotify app and MP3: found by itself. Anything else: type the song name, then click the line being sung.</div>
+    <div class="ly" id="lyl" hidden></div>
+    <div class="r" id="lyb" style="margin-top:7px" hidden><button id="lyn">Wrong song? Try next</button><button id="lyx">Clear</button></div>
   </div>
-  <div class="cat">Director Engine (Oculizer ML + FSM)</div>
-  <div class="r" id="dj-eng" style="margin-bottom:10px">
-    <button data-m="hybrid" class="on">Hybrid (FSM + Oculizer)</button>
-    <button data-m="oculizer">Pure Oculizer (Mel + K-Means)</button>
-    <button data-m="classic">Classic FSM (v1.0)</button>
-  </div>
-  <div class="oc-box" id="oc-panel">
-    <div class="rh" style="margin-bottom:6px">
-      <span style="font-weight:600;font-size:.82rem">Oculizer 2D PCA Scene Clusters</span>
-      <span class="mu" id="oc-meta">Waiting for audio or Test Mode...</span>
-    </div>
-    <canvas id="oc-map"></canvas>
-    <div class="g" style="margin-bottom:8px">
-      <div class="ch"><div class="rh"><span>Scene Clusters (K)</span><span class="v" id="oc-kv">5</span></div><input id="oc-k" type="range" min="3" max="8" value="5"></div>
-      <div class="ch"><div class="rh"><span>Mel Reactivity</span><span class="v" id="oc-rv">72%</span></div><input id="oc-r" type="range" min="10" max="100" value="72"></div>
-    </div>
-    <div class="r">
-      <button id="oc-adapt" class="on" style="padding:5px 10px;font-size:.76rem">Online Adapt: ON</button>
-      <button id="oc-recl" class="pr" style="padding:5px 10px;font-size:.76rem">Re-Cluster (K-Means++)</button>
-      <button id="oc-rst" style="padding:5px 10px;font-size:.76rem">Reset Clusters</button>
-    </div>
-  </div>
-  <div class="cat">Lighting Personality</div>
-  <div class="r" id="dj-pers" style="margin-bottom:10px">
-    <button data-p="chill">Chill</button>
-    <button data-p="balanced" class="on">Balanced</button>
-    <button data-p="party">Party</button>
-    <button data-p="aggressive">Aggressive</button>
-  </div>
-  <div class="g" style="margin-bottom:10px">
-    <div class="ch"><div class="rh"><span>Director Intensity</span><span class="v" id="dj-intv">85%</span></div><input id="dj-int" type="range" min="10" max="100" value="85"></div>
-    <div class="fd" style="margin:0"><label for="dj-pal">Color Palette</label><select id="dj-pal">
-      <option value="auto">Automatic (Full-Spectrum Moods)</option>
-      <option value="spectrum">Full Spectrum (All Colors)</option>
-      <option value="cool">Cool Colors</option>
-      <option value="warm">Warm Colors</option>
-      <option value="purple">Purple / Magenta</option>
-      <option value="custom">Custom Palette</option>
-    </select></div>
-  </div>
-  <div class="r" id="dj-cust" style="margin-bottom:10px" hidden>
-    <span class="mu">Custom:</span>
-    <input type="color" id="dj-c0" value="#ff1a66"><input type="color" id="dj-c1" value="#6622ff"><input type="color" id="dj-c2" value="#00ccff">
-  </div>
-  <div class="cat">Director Effect Toggles</div>
-  <div class="r" id="dj-effs" style="margin-bottom:10px">
-    <button data-e="bassPulse" class="on">Bass Pulse</button>
-    <button data-e="impactFlash" class="on">Impact Flash</button>
-    <button data-e="strobe">Strobe</button>
-    <button data-e="blackout" class="on">Blackout</button>
-    <button data-e="breathing" class="on">Breathing</button>
-    <button data-e="colorMorph" class="on">Color Morph</button>
-  </div>
-  <details style="margin-bottom:8px">
-    <summary><span class="mu">Advanced Director Settings</span><span class="mu">&#9662;</span></summary>
-    <div class="g sb">
-      <div class="ch"><div class="rh"><span>State Sensitivity</span><span class="v" id="da-sensv"></span></div><input id="da-sens" type="range" min="10" max="100" value="55"></div>
-      <div class="ch"><div class="rh"><span>Transition Duration</span><span class="v" id="da-trv"></span></div><input id="da-tr" type="range" min="400" max="5000" step="100" value="1800"></div>
-      <div class="ch"><div class="rh"><span>Min Blackout</span><span class="v" id="da-bov"></span></div><input id="da-bo" type="range" min="150" max="2000" step="50" value="320"></div>
-      <div class="ch"><div class="rh"><span>Pulse Intensity</span><span class="v" id="da-plv"></span></div><input id="da-pl" type="range" min="10" max="100" value="70"></div>
-      <div class="ch"><div class="rh"><span>Flash Duration</span><span class="v" id="da-flv"></span></div><input id="da-fl" type="range" min="60" max="400" step="10" value="150"></div>
-      <div class="ch"><div class="rh"><span>Max Brightness</span><span class="v" id="da-mbv"></span></div><input id="da-mb" type="range" min="20" max="100" value="100"></div>
-      <div class="ch"><div class="rh"><span>Effect Intensity</span><span class="v" id="da-eiv"></span></div><input id="da-ei" type="range" min="20" max="100" value="85"></div>
-      <div class="ch"><div class="rh"><span>Anticipation Window</span><span class="v" id="da-awv"></span></div><input id="da-aw" type="range" min="500" max="3500" step="100" value="1400"></div>
-    </div>
-  </details>
-  <details>
-    <summary><span class="mu">Test Mode &amp; Debug View</span><span class="mu">&#9662;</span></summary>
-    <div class="sb">
-      <div class="r" style="margin-bottom:8px">
-        <button id="dj-journey" class="pr">Full Song Demo</button>
-        <button id="dj-sim-stop" class="dg" hidden>Stop Test</button>
-        <span class="mu" id="dj-sim-lbl"></span>
-      </div>
-      <div class="fx" id="dj-scens"></div>
-      <div class="dbg" id="dj-dbg">Enable Auto DJ or run a Test Scenario to inspect telemetry.</div>
-    </div>
-  </details>
 </div>
 
 <div class="c">
@@ -245,6 +161,8 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
     <button type="button" class="pr" id="oub" disabled>Upload &amp; Flash</button>
     <div class="bg" id="obw" hidden><div class="bf" id="obf"></div></div>
     <div class="ms" id="oms"></div>
+    <label class="r" style="cursor:pointer;font-size:.84rem;margin-top:8px"><input type="checkbox" id="fst">Fast DMX: 125 light updates a second instead of 43 <span class="mu" id="hz"></span></label>
+    <div class="mu" style="margin-top:4px">Turn it off if the light flickers or stops reacting. Some lights only accept the standard speed.</div>
   </div></details>
 </div>
 
@@ -260,9 +178,14 @@ canvas{width:100%;height:72px;display:block;background:var(--p2);border:1px soli
 </div>
 </div>
 
-<script src="oculizer_engine.js"></script>
-<script src="dj_director.js"></script>
+<!-- ?v= must match VERSION, so a browser never mixes this page with scripts it cached earlier -->
+<script src="mel_analyzer.js?v=1.8.0"></script>
+<script src="music_mood.js?v=1.8.0"></script>
+<script src="beat_hits.js?v=1.8.0"></script>
+<script src="song_map.js?v=1.8.0"></script>
+<script src="lyrics.js?v=1.8.0"></script>
 <script>
+const PAGE_VER='1.8.0';
 const $=id=>document.getElementById(id),N=8,now=()=>performance.now();
 
 /* ===== Where is the ESP32? (page can be served by the ESP32 or from http://localhost) ===== */
@@ -298,10 +221,20 @@ function wsConnect(){
   clearTimeout(wsT);wsT=0;
   if(ws){ws.onclose=null;try{ws.close()}catch{}}
   try{ws=new WebSocket(WSU());ws.binaryType='arraybuffer';}catch{ws=null;wsT=setTimeout(wsConnect,3000);return;}
-  ws.onopen=badge;
+  ws.onopen=()=>{badge();if(srcKind)takeControl();checkVersion();};
+  ws.onmessage=e=>{if(e.data instanceof ArrayBuffer&&new Uint8Array(e.data)[0]===5){otherPageMs=now();$('otherw').hidden=false;}};
   ws.onclose=()=>{badge();if(!wsT)wsT=setTimeout(wsConnect,2500);};
 }
-let hBusy=false,hCfg=null,hFx=null,hCh=null,hAud=null;
+// With several controller pages open, the one used last runs the light (the ESP32 ignores the others meanwhile)
+let otherPageMs=-1e9,controlMs=-1e9;
+function takeControl(){controlMs=now();otherPageMs=-1e9;$('otherw').hidden=true;if(ws&&ws.readyState===1)ws.send(new Uint8Array([5]));}
+['pointerdown','keydown','input'].forEach(n=>addEventListener(n,()=>{if(now()-controlMs>500)takeControl();},true));
+setInterval(()=>{if(now()-otherPageMs>3000)$('otherw').hidden=true;},1000);
+async function checkVersion(){
+  try{const d=await(await fetch(API()+'/api/dmx')).json(),old=!!d.ver&&d.ver!==PAGE_VER;$('verw').hidden=!old;
+    if(old)$('verw').textContent=`This page is version ${PAGE_VER} but the light runs ${d.ver}. Reload this page.`;}catch{}
+}
+let hBusy=false,hCfg=null,hFx=null,hCh=null,hAud=null,hShow=null,hSet=null;
 function tx(b){
   if(ws&&ws.readyState===1){ws.send(new Uint8Array(b));return;}
   // HTTP fallback: keep only the newest message of each kind, merge beat events
@@ -310,14 +243,16 @@ function tx(b){
     case 2: hCfg=b; hFx=null; if(hCh)hCh[1]=0; break;
     case 3: if(hAud){b[1]|=hAud[1];b[2]=Math.max(b[2],hAud[2]);} hAud=b; break;
     case 4: hFx=b; hCfg=null; if(hCh)hCh[1]=0; break;
+    case 6: hShow=b; break;
+    case 7: hSet=b; break;
   }
   pump();
 }
 async function pump(){
   if(hBusy)return;
-  const b=hCh||hFx||hCfg||hAud;
+  const b=hCh||hFx||hCfg||hSet||hAud||hShow;
   if(!b)return;
-  if(b===hCh)hCh=null;else if(b===hFx)hFx=null;else if(b===hCfg)hCfg=null;else hAud=null;
+  if(b===hCh)hCh=null;else if(b===hFx)hFx=null;else if(b===hCfg)hCfg=null;else if(b===hSet)hSet=null;else if(b===hAud)hAud=null;else hShow=null;
   hBusy=true;
   try{const r=await fetch(API()+'/api/msg',{method:'POST',headers:FORM,body:'d='+b.join(',')});if(!r.ok)throw 0;httpOk=true;}
   catch{httpOk=false;}
@@ -355,12 +290,16 @@ function renderFx(){
   });
   ui();
 }
+/* Auto Mix paints the light directly; S.ch always stays the user's own color and brightness.
+   dmx_own remembers it while the light is painted, so a reload doesn't adopt a momentary show color as the user's. */
+let ownSaved='';
+function saveOwn(){if(boOn)return;const s=S.ch.join();if(s!==ownSaved){ownSaved=s;localStorage.setItem('dmx_own',s);}}
+function clearOwn(){ownSaved='';localStorage.removeItem('dmx_own');}
 let boOn=false,boSnap=null;
-function clearBlackoutState(){boOn=false;boSnap=null;$('bo').classList.remove('on');$('bo').textContent='Blackout';if(typeof dj!=='undefined')dj.settings.emergencyBlackout=false;}
+function clearBlackoutState(){boOn=false;boSnap=null;$('bo').classList.remove('on');$('bo').textContent='Blackout';}
 function setFx(n){
   if(n!=='none'&&S.fx===n)n='none'; // toggle off when clicking active effect
   clearBlackoutState();
-  if(typeof dj!=='undefined'&&n!=='none'){dj.stopScenario();dj.settings.enabled=false;djSyncUi();}
   stopBeat(true);S.fx=n;
   if(n!=='none'&&!S.ch[0]){S.ch[0]=255;tx([1,0,...S.ch]);}
   ui();tx([4,fxId(n),S.sp]);
@@ -368,13 +307,9 @@ function setFx(n){
 const setRGB=h=>{S.ch[1]=parseInt(h.slice(1,3),16);S.ch[2]=parseInt(h.slice(3,5),16);S.ch[3]=parseInt(h.slice(5,7),16);};
 
 function onManualControl(isColor){
-  if(boOn)clearBlackoutState();
-  if(typeof dj!=='undefined'&&dj.settings.enabled){
-    dj.settings.manualOverride.active=true;
-    dj.settings.manualOverride.color=[S.ch[1],S.ch[2],S.ch[3]];
-    dj.settings.manualOverride.brightness=S.ch[0]/255;
-    dj.settings.manualOverride.strobe=S.ch[4];
-    djSyncUi();
+  if(boOn){
+    clearBlackoutState();
+    if(srcKind){S.fx='beat';sendCfg();} // source kept running through blackout: resume Beat Sync
   }
   pushCh(isColor&&!srcKind);
   ui();
@@ -391,24 +326,24 @@ SW.forEach(h=>{
 });
 $('bo').onclick=()=>{
   if(!boOn){
-    boSnap={ch:S.ch.slice(),fx:S.fx,djOn:typeof dj!=='undefined'?dj.settings.enabled:false};
+    boSnap={ch:S.ch.slice(),fx:S.fx};
     boOn=true;
     $('bo').classList.add('on');$('bo').textContent='Blackout: ON';
-    if(typeof dj!=='undefined')dj.settings.emergencyBlackout=true;
-    stopBeat(true);S.ch[0]=0;S.ch[4]=0;S.fx='none';tx([1,1,...S.ch]);ui();
+    // Keep the audio source running so toggling off resumes without re-sharing the tab
+    S.ch[0]=0;S.ch[4]=0;S.fx='none';tx([1,1,...S.ch]);ui();
   }else{
     const snap=boSnap;
     clearBlackoutState();
     if(snap){
-      S.ch=snap.ch.slice();S.fx=snap.fx;
-      if(typeof dj!=='undefined'&&snap.djOn){dj.settings.enabled=true;djSyncUi();}
+      S.ch=snap.ch.slice();S.fx=snap.fx==='beat'?'none':snap.fx;
+      if(srcKind){S.fx='beat';tx([1,1,...S.ch]);sendCfg();}
       else if(S.fx&&FXM[S.fx]){tx([1,0,...S.ch]);tx([4,fxId(S.fx),S.sp]);}
       else{tx([1,1,...S.ch]);}
     }
     ui();
   }
 };
-$('fw').onclick=()=>{clearBlackoutState();if(typeof dj!=='undefined'){dj.stopScenario();dj.settings.enabled=false;djSyncUi();}stopBeat(true);S.ch=[255,255,255,255,0,S.ch[5],S.ch[6],S.ch[7]];pushCh(true);ui();};
+$('fw').onclick=()=>{clearBlackoutState();stopBeat(true);S.ch=[255,255,255,255,0,S.ch[5],S.ch[6],S.ch[7]];pushCh(true);ui();};
 $('fxs').onclick=()=>setFx('none');
 $('sp').oninput=()=>{S.sp=+$('sp').value;$('spv').textContent=S.sp+'%';sendSpT();};
 
@@ -421,8 +356,9 @@ function renSc(){
     const b=document.createElement('button');b.textContent=x.n;
     b.style.borderLeft=`4px solid rgb(${x.c[1]},${x.c[2]},${x.c[3]})`;
     b.onclick=()=>{
-      stopBeat(true);S.ch=x.c.slice();
-      if(x.f&&FXM[x.f]){S.sp=x.s||50;tx([1,0,...S.ch]);setFx(x.f);}else{pushCh(true);ui();}
+      if(x.f&&FXM[x.f]){stopBeat(true);S.ch=x.c.slice();S.sp=x.s||50;tx([1,0,...S.ch]);setFx(x.f);return;}
+      clearBlackoutState();S.ch=x.c.slice();
+      stopBeat(true);pushCh(true);ui();
     };
     b.oncontextmenu=e=>{e.preventDefault();if(confirm('Delete "'+x.n+'"?')){sc.splice(i,1);localStorage.setItem('dmx_sc',JSON.stringify(sc));renSc();}};
     l.appendChild(b);
@@ -468,7 +404,7 @@ let actx,inNode,fftAn,freqBuf,mp3Src,delayN,stream=null,streamSrc=null,srcKind=n
 let bands=[],lastF=0,kt=[],bpm=0,conf=0,period=0,lastBeat=0,lastReal=0,accF=0,accS=0,lastAud=0,vizRaf=0;
 let songRefDb=-14; // slow 25s song-level loudness reference (preserves quiet intro vs drop!)
 let vizMode=localStorage.getItem('dmx_viz')||'mel';
-const melAn=new OculizerEngine.MelSpectralAnalyzer();
+const melAn=new MelAnalyzer.MelSpectralAnalyzer();
 const mau=$('mau');
 
 async function initAudio(){
@@ -499,32 +435,46 @@ async function initAudio(){
   mp3Src.connect(inNode);mp3Src.connect(delayN);delayN.connect(actx.destination);
 }
 
-function resetDet(){bands=BANDS.map(c=>new Band(c));melAn.reset();kt=[];bpm=conf=period=lastBeat=lastReal=0;lastF=0;songRefDb=-14;$('bpm').textContent='-- BPM';}
+function resetDet(){bands=BANDS.map(c=>new Band(c));melAn.reset();kt=[];bpm=conf=period=lastBeat=lastReal=0;lastF=0;songRefDb=-14;mood.reset(now());mixer.reset(now());gate.reset();drop.reset();roller.reset();repeat.reset();drums.reset();voice.reset();lyOn=false;build=0;rolling=beatHit=false;cut=false;slow=mood.calm;$('bpm').textContent='-- BPM';}
 const lv=i=>Math.round(bands[i].lvl*255);
 function onFrame(e){
   if(!srcKind)return;
   const t=now(),dt=lastF?Math.min(60,t-lastF):12;lastF=t;
   const sens=+$('bsn').value,k=2.6-sens*.018,fm=1.35-sens*.008;
-  let fl=0,st=0;
+  let fl=0,st=0,pred=false;
   for(let i=0;i<4;i++){const f=bands[i].step(e[i],t,dt,k,fm);if(f){bands[i].hitT=t;if(i<3)fl|=1<<i;if(!i)st=f;}}
   if(fl&1)onKick(t);
   else if($('blk').checked&&conf>.55&&period){ // Beat Lock: predict the beat when the kick drops out
     const nx=lastBeat+period;
-    if(t>=nx+20&&t-lastReal<period*6&&t-lastBeat<period*2.2){lastBeat=nx;fl|=1;st=.5;bands[0].hitT=t;}
+    if(t>=nx+20&&t-lastReal<period*6&&t-lastBeat<period*2.2){lastBeat=nx;fl|=1;st=.5;pred=true;bands[0].hitT=t;}
   }
   if(fl&1){$('bdt').classList.add('h');setTimeout(()=>$('bdt').classList.remove('h'),90);}
-  // Extract 24-band Mel-FFT + MFCCs + spectral features when Auto DJ or Mel visualizer is active
+  // Extract 24-band Mel-FFT + MFCCs + spectral features for the mood analysis and the Mel visualizer
   let mf=null;
-  if(fftAn&&freqBuf&&(vizMode==='mel'||(typeof dj!=='undefined'&&dj.settings.enabled))){
+  if(fftAn&&freqBuf&&(vizMode==='mel'||S.fx==='beat')){
     fftAn.getFloatFrequencyData(freqBuf);
     mf=melAn.extractFromFreqDb(freqBuf,actx.sampleRate,songRefDb);
   }
-  if(typeof dj!=='undefined'&&dj.settings.enabled&&!dj.sim.active){
-    djFeedAudio(t,dt,fl,st,e[4]||0,e[5]||0,mf);
-    return;
-  }
+  // Clean beats, fast rolls and sudden sound drops
+  const db4=bands.map(b=>b.db);rolling=roller.update(t,db4);
+  beatHit=gate.step(t,(!!(fl&1)&&!pred)||!!(fl&2),db4);
+  const fullDb=20*Math.log10((e[4]||0)+1e-7);
+  drums.update(t,bands[2].db,bands[2].onset,fullDb);
+  const again=repeat.update(t,db4);
+  if(t-songT>1000)pollSong(t);
+  const hitDrop=songStep(t,fullDb,!!(fl&1)&&!pred&&st>.6);
+  const wasCut=cut;cut=drop.update(t,fullDb,gate.gapMs);
+  const gentle=moodStep(t,dt,fl,st,e[4]||0,e[5]||0,mf,pred,wasCut);
+  if(gentle){fl&=~2;st=Math.min(st,.35);} // no snare flash, and too soft to trigger the drop strobe
+  // Fast "nananana" roll in Auto Mix or Party: flashing nonstop while the trippy look spins the color.
+  // Each 8 keeps the ESP32 strobing for 320 ms
+  if(rolling&&!gentle&&!boOn&&(autoMix()||curMode()===3)){fl&=~3;if(t-strT>=120){strT=t;fl|=8;}}
+  // The drop we knew was coming: flash for a second, unless the song is slow
+  if(hitDrop&&!boOn&&!cut&&!mood.slowBeat&&(autoMix()||curMode()===3)&&t-strT>=120){strT=t;fl|=8;}
+  sendShow(t,gentle||curMode()===2&&!autoMix()?0:rolling?1:again); // Kick Punch promises the user's own color
   accF|=fl;accS=Math.max(accS,st);
-  if(accF||t-lastAud>=25){tx([3,accF,Math.round(accS*255),lv(0),lv(3),lv(2)]);accF=accS=0;lastAud=t;}
+  if(lyOn)accF=accS=0; // the lyrics show paints the light itself
+  else if(accF||t-lastAud>=25){tx([3,accF,Math.round(accS*255),lv(0),lv(3),lv(2)]);accF=accS=0;lastAud=t;}
 }
 function onKick(t){
   lastReal=lastBeat=t;kt.push(t);if(kt.length>17)kt.shift();
@@ -537,6 +487,16 @@ function onKick(t){
   }
 }
 
+// Trippiness, build-up and beat length for the ESP32, which keeps its own beat clock
+let showT=0,showSent='';
+function sendShow(t,trip){
+  if(lyOn||boOn)return;
+  const b=[6,Math.round(255*trip*$('trp').value/100),build,0,0],p=Math.round(conf>.55&&period?period:gate.gapMs);
+  b[1]&=~7;b[3]=p>>8;b[4]=p&255;
+  const s=b.join();
+  if(t-showT>=(s===showSent?500:50)){showT=t;showSent=s;tx(b);}
+}
+
 /* visualizer (24-Band Mel FFT or 4-Band Beats) */
 const cv=$('viz'),cx=cv.getContext('2d'),VN=['KICK','SNARE','HAT','MID'],VC=['#ff4f64','#ffd000','#4fd1ff','#a855f7'];
 function updateVizBtn(){$('vizt').textContent=vizMode==='mel'?'Viz: 24-Band Mel':'Viz: 4-Band Beats';}
@@ -545,15 +505,13 @@ updateVizBtn();
 function sizeViz(){
   const d=devicePixelRatio||1;
   cv.width=Math.max(1,cv.clientWidth*d);cv.height=72*d;
-  const mc=$('oc-map');if(mc&&mc.clientWidth>0){mc.width=mc.clientWidth*d;mc.height=126*d;}
 }
 function drawVizOnce(){
   const W=cv.width,H=cv.height,d=devicePixelRatio||1,t=now();
   if(!W||!H)return;
   cx.clearRect(0,0,W,H);
-  const simActive=typeof dj!=='undefined'&&dj.sim.active&&dj.simMel;
   if(vizMode==='mel'){
-    const mf=simActive?dj.simMel.last:melAn.last;
+    const mf=melAn.last;
     const mel=mf.mel,n=mel.length,pad=6*d,top=6*d,bh=H-22*d,bw=(W-pad*2)/n;
     for(let i=0;i<n;i++){
       const v=mel[i]||0,h=Math.max(2*d,bh*v),x=pad+i*bw+1.5*d,w=Math.max(2*d,bw-3*d);
@@ -581,26 +539,314 @@ function drawVizOnce(){
   }
 }
 function drawViz(){
-  const need=srcKind||(typeof dj!=='undefined'&&dj.sim.active);
+  const need=srcKind;
   vizRaf=need?requestAnimationFrame(drawViz):0;
-  drawVizOnce();
+  drawVizOnce();drawSong();
 }
-addEventListener('resize',()=>{sizeViz();drawVizOnce();if(typeof dj!=='undefined'&&dj.lastCluster)drawOculizerMap(dj.lastCluster);});
+addEventListener('resize',()=>{sizeViz();drawVizOnce();drawSong(true);});
 
-const sendCfg=()=>tx([2,+$('bm').value,+$('bdc').value,Math.round($('bgl').value*2.55)]);
+/* Beat Sync mood: slow or quiet music gets slow fades and no strobe; Auto Mix picks the mode (mood + mixer are created further down) */
+let slow=true,mixT=0,mixOn=false,beatHit=false,cut=false,rolling=false,strT=0;
+const autoMix=()=>$('bm').value==='7'||$('bm').value==='9'; // Lyrics & Voice works like Auto Mix in instrumental parts with drums
+const curMode=()=>autoMix()?mixer.mode:+$('bm').value;
+const sendCfg=()=>{
+  if(boOn||cut||lyOn)return; // starting beat mode would undo a blackout or the lyrics show
+  if(mixOn&&!autoMix())mixEnd();
+  const m=curMode(),d=+$('bdc').value,g=+$('bgl').value;
+  tx([2,m,slow?Math.max(d,85):d,Math.round((slow?Math.max(g,35):g)*2.55)]);
+  modeLabel();
+};
+function modeLabel(){
+  if(!srcKind)return;
+  const m=curMode(),name=autoMix()?$('bm').querySelector(`option[value="${m}"]`).textContent.split(/[:(]/)[0].trim():'syncing';
+  $('bst').textContent=SRC[srcKind][1]+' \u00b7 '+name+(slow?' \u00b7 slow':repeat.amount>.4&&+$('trp').value?' \u00b7 trippy':'');
+}
+// Auto Mix colors go straight to the light; the user's own color stays in S.ch and is restored here
+function mixEnd(){if(mixOn){mixOn=false;clearOwn();tx([1,0,...S.ch]);}}
+function moodStep(t,dt,fl,st,rms,pk,mf,pred,wasCut){
+  const a=mood.update(audioFeatures(t,dt,fl,st,rms,pk,mf,pred));
+  const mixed=mixer.update(a,!!(fl&1),t,rolling);
+  if(a.calm!==slow||(mixed&&autoMix())){slow=a.calm;sendCfg();}
+  const send=(c,br=S.ch[0])=>{mixT=t;mixOn=true;saveOwn();tx([1,0,br,...c.map(Math.round),0,...S.ch.slice(5)]);};
+  const live=!boOn&&S.fx==='beat';
+  if(live&&cut){ // sound dropped by 80%: completely dark until it comes back
+    if(!wasCut||t-mixT>=100){send([0,0,0],0);$('bst').textContent=SRC[srcKind][1]+' \u00b7 blackout (sound dropped)';}
+    return true;
+  }
+  if(live&&wasCut){mixEnd();sendCfg();}
+  if(lyricStep(t,dt,rms,live))return true;
+  if(live&&autoMix()&&t-mixT>=100)send(mixer.color());
+  return a.noStrobe;
+}
+
+/* ===== The song: which one, where we are in it, and what comes next ===== */
+// song: {src:'spotify'|'mp3', id, title, artist, dur, playing, at (performance.now() of second 0), pos, map, plan, whole}
+let song=null,mp3Song=null,songT=0,songBusy=false,songKey='',build=0,dropAt=-1e9;
+const NO_PLAN={sections:[],drops:[]};
+const songPos=t=>!song?null:song.src==='mp3'?mau.currentTime:song.playing?(t-song.at)/1000:song.pos;
+const songLive=()=>!!song&&(song.src==='mp3'?srcKind==='mp3'&&!mau.paused:song.playing&&!!srcKind&&srcKind!=='mp3');
+
+/* What we learned about a song stays in this browser: loudness and bass over time, never the audio itself */
+const MAPS_MAX=200;
+const mapList=()=>{try{return JSON.parse(localStorage.getItem('dmx_maps')||'[]')}catch{return[]}};
+function loadMap(id){const s=localStorage.getItem('dmx_map_'+id);return s?SongMaps.SongMap.load(s):null;}
+function saveMap(){
+  if(!song||!song.map||song.whole||!song.fresh)return;
+  const heard=song.map,m=new SongMaps.SongMap(heard.duration);
+  m.absorb(heard);m.absorb(song.old);
+  if(m.coverage<.1)return;
+  const ids=[...mapList().filter(i=>i!==song.id),song.id],text=m.save();
+  while(ids.length>MAPS_MAX)localStorage.removeItem('dmx_map_'+ids.shift());
+  for(;;){
+    try{localStorage.setItem('dmx_map_'+song.id,text);localStorage.setItem('dmx_maps',JSON.stringify(ids));break;}
+    catch{if(ids.length<2)return;localStorage.removeItem('dmx_map_'+ids.shift());} // full: forget the oldest song
+  }
+  song.fresh=false;
+}
+function setSong(s){
+  saveMap();
+  song=s;build=0;songKey='';mixer.looks={};
+  if(s&&!s.map){
+    s.old=loadMap(s.id);
+    s.map=new SongMaps.SongMap(s.dur);
+    s.plan=s.old?s.old.plan():NO_PLAN;
+  }
+  songLabel();drawSong(true);
+}
+function replan(){ // the song starts over: use what was learned this time too
+  const m=new SongMaps.SongMap(song.dur);m.absorb(song.map);m.absorb(song.old);
+  saveMap();song.old=m;song.map=new SongMaps.SongMap(song.dur);song.plan=m.plan();songKey='';songLabel();
+}
+function songLabel(){
+  $('sgn').textContent=song?`\u266a ${song.title}${song.artist?' \u00b7 '+song.artist:''}`:'No song yet';
+  $('sgm').hidden=!song;
+  if(!song){$('sgs').textContent='';return;}
+  const n=song.plan.drops.length,k=song.whole?1:song.old?song.old.coverage:0;
+  $('sgs').textContent=song.wait?'Reading the whole song...'
+    :k>=.9?`Knows the whole song: ${song.plan.sections.length} parts, ${n} big drop${n===1?'':'s'}.`
+    :k>=.25?`Knows ${Math.round(k*100)}% of this song and is learning the rest.`
+    :'First time hearing this song: learning it now. The next play is planned ahead.';
+}
+
+/* Spotify: the local helper (start-local-controller.command) asks the app on this Mac */
+async function pollSong(t){
+  songT=t;
+  if(!LOCAL||songBusy||srcKind==='mp3'||!$('spf').checked)return;
+  songBusy=true;
+  try{
+    const r=await fetch('/api/song',{signal:AbortSignal.timeout(65000)});
+    if(!r.ok)throw 0;
+    onSpotify(await r.json(),now());
+  }catch{if(!song)$('sgs').textContent='To follow Spotify, close this page and open it again with start-local-controller.command.';}
+  songBusy=false;
+}
+function onSpotify(d,t){
+  if(srcKind==='mp3'||!$('spf').checked)return;
+  if(!/^spotify:(track|local):/.test(d.id||'')||!(d.dur>20)){ // closed, an ad or a podcast
+    if(song&&song.src==='spotify'){setSong(null);lyClear();}
+    if(!song)$('sgs').textContent=d.state==='denied'?'macOS blocked reading Spotify. Allow it in System Settings > Privacy & Security > Automation > Terminal > Spotify.'
+      :d.state==='error'?'Spotify did not answer.':'Play something in the Spotify app and it shows up here.';
+    return;
+  }
+  const playing=d.state==='playing',at=t-d.pos*1000;
+  if(!song||song.src!=='spotify'||song.id!==d.id){
+    setSong({src:'spotify',id:d.id,title:d.title,artist:d.artist,dur:d.dur,playing,at,pos:d.pos});
+    lyFromSong({title:d.title,artist:d.artist});
+    return;
+  }
+  const off=at-song.at,steady=playing&&song.playing&&Math.abs(off)<250;
+  if(steady){song.map.confirm();song.at+=off*.25;}  // same spot as we thought: smooth out small differences
+  else{                                             // paused, resumed or moved
+    song.map.forget();
+    if(playing&&song.playing&&off>5000&&d.pos<10)replan();
+    song.at=at;songKey='';
+  }
+  song.playing=playing;song.pos=d.pos;
+}
+
+/* MP3: the whole file is there, so look at all of it before the first beat */
+async function songFromFile(f,tag){
+  const s=mp3Song={src:'mp3',id:`mp3:${f.name}:${f.size}`,title:(tag&&tag.title)||Lyrics.cleanName(f.name)||f.name,artist:(tag&&tag.artist)||'',
+    dur:mau.duration||1,map:new SongMaps.SongMap(mau.duration||1),plan:NO_PLAN,whole:true,wait:true};
+  setSong(s);
+  try{
+    if(f.size>60e6||mau.duration>1200)throw 0; // a long mix would need too much memory
+    const RATE=22050,buf=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await f.arrayBuffer());
+    const ctx=new OfflineAudioContext(2,buf.length,RATE),src=ctx.createBufferSource(),lp=ctx.createBiquadFilter(),all=ctx.createGain(),mrg=ctx.createChannelMerger(2);
+    src.buffer=buf;lp.type='lowpass';lp.frequency.value=130;lp.Q.value=.8;
+    for(const n of [all,lp]){n.channelCount=1;n.channelCountMode='explicit';src.connect(n);}
+    all.connect(mrg,0,0);lp.connect(mrg,0,1);mrg.connect(ctx.destination);src.start();
+    const out=await ctx.startRendering();
+    s.map=SongMaps.SongMap.fromSamples(out.getChannelData(0),out.getChannelData(1),RATE);
+    s.dur=s.map.duration;s.plan=s.map.plan();
+  }catch{s.failed=true;}
+  s.wait=false;
+  if(song===s){songKey='';songLabel();drawSong(true);if(s.failed)$('sgs').textContent='Could not read the whole file, so the light follows it live.';}
+}
+
+// Every audio frame: learn, and act on what the plan says. Returns true for a second after a known drop.
+function songStep(t,fullDb,strongKick){
+  build=0;
+  if(!songLive())return false;
+  const pos=songPos(t);
+  if(pos<0||pos>song.dur+1)return false;
+  if(fullDb>-70)song.heardT=t;
+  if(!song.whole&&t-(song.heardT||-1e9)<4000){song.map.hear(pos,fullDb,bands[0].db);song.fresh=true;} // long silence = the wrong tab is shared, not the song
+  const c=SongMaps.cue(song.plan,pos),line=ly.plan&&ly.synced?Lyrics.lineAt(ly.plan,pos+ly.off):-1;
+  // A new part of the song. Between two chorus lines it is still the chorus.
+  if(line>=0){song.chorus=ly.plan[line].chorus;song.sungT=t;}
+  else if(!ly.plan||t-(song.sungT||0)>5000)song.chorus=false;
+  const key=(song.chorus?'chorus':c.kind)+(song.chorus?'':c.section);
+  if(key!==songKey){
+    if(songKey&&(song.chorus||c.kind))mixer.enter(song.chorus?'chorus':c.kind);
+    // The loud part starts: leave the soft lyrics look now. If there really are no drums, it returns after 5 s
+    if(song.kind==='quiet'&&c.kind&&c.kind!=='quiet'){drums.drums=true;drums.low=0;}
+    song.kind=c.kind;songKey=key;
+  }
+  if(c.build>0){
+    if(!c.dark)build=Math.max(1,Math.round(c.build*254));
+    else build=255;
+    dropAt=-1e9;
+  }else if(c.sinceDrop<.2&&dropAt<0&&!strongKick)build=255; // the map is 0.2 s coarse: stay dark until the hit itself
+  else if(c.sinceDrop<1&&dropAt<0)dropAt=t;
+  if(c.sinceDrop>2)dropAt=-1e9;
+  return build===0&&t-dropAt<1000;
+}
+
+/* The song strip: loudness over time, colored by part, white = drops */
+const sg=$('sgm'),sx=sg.getContext('2d'),SGC={quiet:'#3b5bdb',groove:'#20a779',peak:'#e8590c'};
+let sgT=0;
+function drawSong(force){
+  const t=now();
+  if(!song||(!force&&t-sgT<200))return;
+  sgT=t;
+  const d=devicePixelRatio||1,W=Math.max(1,sg.clientWidth*d|0),H=34*d|0;
+  if(sg.width!==W||sg.height!==H){sg.width=W;sg.height=H;}
+  sx.clearRect(0,0,W,H);
+  const m=song.map,o=song.old,step=3*d;
+  let top=1;
+  for(let i=0;i<m.size;i++)top=Math.max(top,m.full[i],o?o.full[i]:0);
+  for(let x=0;x<W;x+=step){
+    const i=Math.min(m.size-1,x/W*m.size|0),v=m.full[i]||(o?o.full[i]:0),s=song.plan.sections.find(s=>i*SongMaps.CELL<s.end);
+    if(!v)continue;
+    const h=Math.max(2*d,(1-Math.min(60,top-v)/60)*(H-4*d));
+    sx.fillStyle=s?SGC[s.kind]:'#5b6680';sx.fillRect(x,H-h,step-d,h);
+  }
+  sx.fillStyle='#fff';
+  for(const p of song.plan.drops)sx.fillRect(p/song.dur*W-d,0,2*d,H);
+  const pos=songPos(t);
+  sx.fillStyle='#ffd000';sx.fillRect(Math.min(1,pos/song.dur)*W-d,0,2*d,H);
+}
+$('spf').addEventListener('change',()=>{if(!$('spf').checked&&song&&song.src==='spotify'){setSong(null);lyClear();}else pollSong(now());});
+setInterval(()=>{if(now()-songT>(document.hidden?20000:4000))pollSong(now());if(!srcKind)drawSong();},1000);
+
+/* Lyrics & Voice: soft colors that follow the sung lines, or just the voice when there are no timed lyrics.
+   Runs when picked, or inside Auto Mix when the song's timed lyrics are known and the music clearly has no drums. */
+let lyOn=false,lyLine=-1,lyT=0,lyLabel='';
+const ly={plan:null,synced:false,off:0,pos:0,hits:[],at:0,kind:'',req:0};
+const lyKind=()=>srcKind==='mp3'||(!srcKind&&song&&song.src==='mp3')?'mp3':song&&song.src==='spotify'?'spotify':'live';
+const lyPos=()=>(ly.kind==='mp3'?mau.currentTime-$('blt').value/1000:ly.kind==='spotify'?songPos(now())||0:ly.pos)+ly.off;
+function lyricStep(t,dt,rms,live){
+  const db=20*Math.log10(rms+1e-7),mode=$('bm').value;
+  const gone=lyT?Math.min(2000,t-lyT):0;lyT=t;
+  if(ly.kind==='live'&&ly.synced&&db>-60)ly.pos+=gone/1000; // tab or microphone: our own clock, which waits while the song is paused
+  let i=-1;
+  if(ly.plan&&ly.synced){
+    const pos=lyPos();i=Lyrics.lineAt(ly.plan,pos+.15); // start each color a touch early, the fade takes time
+    if(ly.kind==='live'&&pos>ly.plan[ly.plan.length-1].end+15){ly.synced=false;lyMsg('Song finished. For the next one, type its name and press Find.');}
+  }
+  if(i!==lyLine){lyLine=i;lyMark();}
+  const known=!!ly.plan&&ly.synced;
+  const want=live&&(mode==='9'?!(known&&i<0&&drums.drums===true):mode==='7'&&known&&drums.drums===false&&!build);
+  if(want!==lyOn){
+    lyOn=want;
+    if(want){voice.reset();lyLabel='';mixT=-1e9;} // the first paint below also ends the ESP32's beat mode
+    else if(live)sendCfg();
+  }
+  if(!lyOn)return false;
+  const line=i>=0?ly.plan[i]:null,s=voice.step(t,Math.max(bands[3].db,bands[1].db),db,line);
+  if(t-mixT>=40){
+    mixT=t;mixOn=true;saveOwn();
+    tx([1,1,Math.round(S.ch[0]*s.level),...s.rgb.map(Math.round),0,...S.ch.slice(5)]);
+  }
+  const l=line?(line.chorus?'lyrics \u00b7 chorus':'lyrics'):'following the voice';
+  if(l!==lyLabel){lyLabel=l;$('bst').textContent=SRC[srcKind][1]+' \u00b7 '+l;}
+  return true;
+}
+const lyMsg=m=>{$('lym').textContent=m;};
+function lyMark(){
+  const l=$('lyl');l.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));
+  const b=lyLine>=0&&l.children[lyLine];if(!b)return;
+  b.classList.add('on');
+  if(!l.matches(':hover'))l.scrollTop=b.offsetTop-l.offsetTop-l.clientHeight/2+b.offsetHeight/2; // hold still while the user is choosing a line
+}
+function lyClear(m){
+  ly.req++;ly.plan=null;ly.synced=false;ly.off=ly.pos=0;ly.hits=[];lyLine=-1;
+  $('lyl').textContent='';$('lyl').hidden=$('lyb').hidden=true;lyMsg(m||'');
+}
+function lyShow(k){
+  const h=ly.hits[k];ly.at=k;ly.off=ly.pos=0;lyLine=-1;
+  ly.plan=Lyrics.plan(Lyrics.parseLrc(h.lrc),h.duration);
+  ly.kind=lyKind();ly.synced=ly.kind!=='live'&&h.sure;
+  const l=$('lyl');l.textContent='';
+  ly.plan.forEach((x,i)=>{
+    const b=document.createElement('button');b.textContent=x.text;b.style.borderLeftColor=`rgb(${x.rgb})`;
+    b.onclick=()=>{ // "this line is being sung right now"
+      ly.off=0;ly.pos=0;ly.off=x.t-lyPos();ly.synced=true;lyLine=i;lyMark();
+      lyMsg(`${h.title} \u00b7 ${h.artist}. In time with the line you clicked.`);
+    };
+    l.appendChild(b);
+  });
+  l.hidden=$('lyb').hidden=false;$('lyn').hidden=ly.hits.length<2;l.scrollTop=0;
+  lyMsg(`${h.title} \u00b7 ${h.artist}. `+(ly.synced?`In time with ${ly.kind==='mp3'?'your MP3':'Spotify'}. If it is off, click the line being sung.`
+    :ly.kind!=='live'?'This version has a different length: click the line being sung.':'Click the line being sung to start.'));
+}
+async function lyFind(qs,words){
+  lyClear('Looking for lyrics...');
+  const id=ly.req,dur=lyKind()==='mp3'?mau.duration||0:song?song.dur:0;
+  try{
+    for(const q of qs){
+      const r=await fetch('https://lrclib.net/api/search?q='+encodeURIComponent(q),{signal:AbortSignal.timeout(20000)});
+      if(!r.ok)throw 0;
+      const hits=Lyrics.rank(await r.json(),words||q,dur).slice(0,12);
+      if(id!==ly.req)return; // another search or song started meanwhile
+      if(hits.length){ly.hits=hits;lyShow(0);return;}
+    }
+    lyMsg('No timed lyrics for this song. "Lyrics & Voice" follows the voice instead. You can also try another spelling.');
+  }catch{if(id===ly.req)lyMsg('Could not reach the lyrics service (it needs internet). "Lyrics & Voice" follows the voice instead.');}
+}
+const lySearch=()=>{const q=$('lyq').value.trim().slice(0,120);if(q)lyFind([q]);};
+$('lyf').onclick=lySearch;$('lyq').onkeydown=e=>{if(e.key==='Enter')lySearch();};
+$('lyn').onclick=()=>lyShow((ly.at+1)%ly.hits.length);
+$('lyx').onclick=()=>{$('lyq').value='';lyClear('Lyrics cleared.');};
+// Only the song name and singer are sent to the lyrics service
+function lyFromSong(tag,fileName=''){
+  const qs=Lyrics.queries(fileName,tag);
+  $('lyq').value=qs[0]||'';lyClear();
+  if(!$('lya').checked||!qs.length){lyMsg(qs.length?'Press Find to look for lyrics.':'Type the song name to look for lyrics.');return;}
+  lyFind(qs,[...qs,fileName].join(' '));
+}
+async function openMp3(f){
+  let tag=null;try{tag=Lyrics.readId3(await f.slice(0,262144).arrayBuffer());}catch{}
+  for(let n=0;n<50&&!(mau.duration>0);n++)await new Promise(r=>setTimeout(r,100)); // the length picks the right lyrics
+  if(mau.title!==f.name)return; // another file was opened meanwhile
+  songFromFile(f,tag);lyFromSong(tag,f.name);
+}
 const sendCfgT=throttle(sendCfg,60);
 const SRC={sys:['srcSys','System audio'],mp3:['srcMp3','MP3'],mic:['srcMic','Microphone']};
 function beginSync(kind){
   srcKind=kind;resetDet();
-  if(typeof dj!=='undefined'&&dj.settings.enabled){S.fx='none';ui();}
-  else{S.fx='beat';ui();sendCfg();}
+  if(kind==='mp3'){if(mp3Song&&song!==mp3Song)setSong(mp3Song);}
+  else{if(song&&song.src==='mp3'){setSong(null);lyClear();}pollSong(now());}
+  if(ly.hits.length&&ly.kind!==lyKind())lyShow(ly.at); // another source: its position in the song is not known
+  S.fx='beat';ui();sendCfg();
   $('bstop').hidden=false;$('bst').textContent=SRC[kind][1]+' \u00b7 syncing';
   for(const k in SRC)$(SRC[k][0]).classList.toggle('on',k===kind);
   sizeViz();if(!vizRaf)vizRaf=requestAnimationFrame(drawViz);
 }
 function stopBeat(silent){
   if(!srcKind)return;
-  const was=srcKind;srcKind=null;
+  const was=srcKind;saveMap();srcKind=null;lyOn=false;build=0;mixEnd();
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
   if(streamSrc){try{streamSrc.disconnect()}catch{}streamSrc=null;}
   if(was==='mp3'&&!mau.paused)mau.pause();
@@ -637,7 +883,8 @@ $('min').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   if(mp3Url)URL.revokeObjectURL(mp3Url);
   mp3Url=URL.createObjectURL(f);mau.src=mp3Url;mau.hidden=false;mau.title=f.name;e.target.value='';
-  startSrc('mp3');
+  mp3Song=null;if(song&&song.src==='mp3')setSong(null);lyClear();
+  startSrc('mp3');openMp3(f);
 };
 mau.onplay=()=>{if(srcKind!=='mp3'&&mp3Url)startSrc('mp3');};
 mau.onpause=()=>{if(srcKind==='mp3')$('bst').textContent='MP3 \u00b7 paused';};
@@ -648,10 +895,12 @@ $('bstop').onclick=()=>stopBeat();
 function beatLabels(){
   $('bsnv').textContent=$('bsn').value+'%';$('bdcv').textContent=$('bdc').value<30?'Punchy':$('bdc').value<70?'Medium':'Smooth';
   $('bglv').textContent=$('bgl').value+'%';$('bltv').textContent=$('blt').value+' ms';
+  $('trpv').textContent=+$('trp').value?$('trp').value+'%':'Off';
 }
-['bm','bsn','bdc','bgl','blt','blk'].forEach(id=>{
+['bm','bsn','bdc','bgl','blt','blk','trp','spf','lya'].forEach(id=>{
   const e=$(id),cb=e.type==='checkbox',v=localStorage.getItem('dmx_'+id);
   if(v!==null){if(cb)e.checked=v==='1';else e.value=v;}
+  if(e.selectedIndex===-1)e.selectedIndex=0; // a saved mode that no longer exists
   e.addEventListener(cb||e.tagName==='SELECT'?'change':'input',()=>{
     localStorage.setItem('dmx_'+id,cb?(e.checked?'1':'0'):e.value);beatLabels();
     if(id==='blt'&&delayN)delayN.delayTime.value=e.value/1000;
@@ -692,11 +941,15 @@ async function loadState(){
     const d=await(await fetch(API()+'/api/dmx')).json();
     if(d.ver){$('fwv').textContent='v'+d.ver;$('ota-ver').textContent='Running v'+d.ver+' · Upload .bin';}
     if(d.names)FXN=d.names.split(',');
-    if(Array.isArray(d.c))for(let i=0;i<N;i++)S.ch[i]=d.c[i]??0;
+    const own=(localStorage.getItem('dmx_own')||'').split(',').map(Number); // the light still shows a color Auto Mix left there
+    if(own.length===N&&own.every(v=>v>=0&&v<=255))S.ch=own;
+    else if(Array.isArray(d.c))for(let i=0;i<N;i++)S.ch[i]=d.c[i]??0;
     if(d.fx)S.fx=d.fx==='beat'?'none':d.fx;if(d.sp)S.sp=d.sp;httpOk=true;
+    $('fst').checked=!!d.fast;$('hz').textContent=d.hz?`(now ${d.hz})`:'';
   }catch{httpOk=false;}
   badge();renderFx();
 }
+$('fst').onchange=()=>tx([7,$('fst').checked?1:0]);
 async function loadWifi(){
   try{
     const w=await(await fetch(API()+'/api/wifi')).json();
@@ -731,19 +984,13 @@ if(LOCAL){
   $('hostb').onclick=()=>{HOST=$('host').value.trim()||'esp32-dmx.local';localStorage.setItem('dmx_host',HOST);wsConnect();loadState();loadWifi();};
 }
 
-/* ===================== Intelligent DJ Director Wiring ===================== */
-const dj=new DJDirector.LightingDirector({
-  storage:localStorage,
-  onOutput:(br,r,g,b,st)=>{
-    S.ch[0]=br;S.ch[1]=r;S.ch[2]=g;S.ch[3]=b;S.ch[4]=st;
-    tx([1,1,...S.ch]);
-    const pv=$('dj-swatch');if(pv)pv.style.background=`rgb(${r*br/255|0},${g*br/255|0},${b*br/255|0})`;
-  }
-});
-let djLastAudioMs=0,djLastUiMs=0;
+/* ===== Music mood for Beat Sync ===== */
+// Keeps the sensitivity people had set in the former Auto DJ card, because Beat Sync always used it too
+let oldDj={};try{oldDj=JSON.parse(localStorage.getItem('dmx_dj_settings'))||{};}catch{}
+const mood=new MusicMood.MusicStateAnalyzer(oldDj.personality,oldDj.advanced&&oldDj.advanced.sensitivity),mixer=new MusicMood.BeatMixer(),gate=new BeatHits.BeatGate(),drop=new MusicMood.DropDetector(),roller=new BeatHits.RollDetector(),repeat=new BeatHits.RepeatMeter(),drums=new Lyrics.DrumMeter(),voice=new Lyrics.VoiceShow();
 
-function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf){
-  djLastAudioMs=t;
+// Normalized music features
+function audioFeatures(t,dt,fl,st,fullRms,fullPeak,mf,pred){
   const fullDb=20*Math.log10(fullRms+1e-7);
   const peakDb=20*Math.log10(fullPeak+1e-7);
   // Slow 25-second song reference preserves real quiet-intro vs drop vs breakdown dynamics
@@ -763,217 +1010,22 @@ function djFeedAudio(t,dt,fl,st,fullRms,fullPeak,mf){
   const crest=Math.max(0,peakDb-fullDb);
   const punch=fullDb>-58?Math.max(0,Math.min(1,(crest-5)/13)):0;
 
-  const res=dj.step({
+  return {
     energy,bass,mid,high,flux,brightness,punch,
     centroid:mf?mf.centroid:undefined,
-    rolloff:mf?mf.rolloff:undefined,
     flatness:mf?mf.flatness:undefined,
     spectralFlux:mf?mf.spectralFlux:undefined,
-    mfcc1:mf?(mf.mfcc[1]||0):undefined,
-    mfcc2:mf?(mf.mfcc[2]||0):undefined,
-    beat:!!(fl&1),snare:!!(fl&2),hat:!!(fl&4),
+    beat:!!(fl&1),beatPredicted:pred,hit:beatHit,roll:rolling,cut,snare:!!(fl&2),hat:!!(fl&4),
     beatStrength:st,beatConfidence:conf,bpm,
     audioActive:fullDb>-64,timestamp:t
-  });
-  djRenderTelemetry(res,t);
-}
-
-function drawOculizerMap(cl){
-  const mc=$('oc-map');
-  if(!mc||mc.offsetParent===null||!cl)return;
-  const d=devicePixelRatio||1;
-  if(mc.width!==Math.max(1,mc.clientWidth*d)){mc.width=Math.max(1,mc.clientWidth*d);mc.height=126*d;}
-  const W=mc.width,H=mc.height,g=mc.getContext('2d');
-  g.clearRect(0,0,W,H);
-  const px=x=>W*(0.5+x*0.42),py=y=>H*(0.5-y*0.40);
-  // Subtle PCA crosshair grid
-  g.strokeStyle='#1c2436';g.lineWidth=1*d;
-  g.beginPath();g.moveTo(W*0.5,8*d);g.lineTo(W*0.5,H-8*d);g.moveTo(10*d,H*0.5);g.lineTo(W-10*d,H*0.5);g.stroke();
-  g.font=`500 ${8.5*d}px sans-serif`;g.fillStyle='#596580';
-  g.fillText('PC1 (Energy / Bass) →',W-118*d,H-5*d);
-  g.fillText('↑ PC2 (Timbre / Bright)',8*d,12*d);
-  // Historical projected points
-  const pts=dj.clusterer?dj.clusterer.getRecentProjectedPoints(95):[];
-  for(let i=0;i<pts.length;i++){
-    const pt=pts[i],cc=OculizerEngine.CLUSTER_COLORS[pt.c%OculizerEngine.CLUSTER_COLORS.length];
-    g.fillStyle=cc+'48';
-    g.beginPath();g.arc(px(pt.x),py(pt.y),2.6*d,0,Math.PI*2);g.fill();
-  }
-  // Cluster centroids
-  for(let i=0;i<cl.clusters.length;i++){
-    const c=cl.clusters[i],x=px(c.proj[0]),y=py(c.proj[1]),act=c.id===cl.clusterId;
-    if(act){
-      g.strokeStyle='#ffffffcc';g.lineWidth=2*d;
-      g.beginPath();g.arc(x,y,10*d,0,Math.PI*2);g.stroke();
-    }
-    g.fillStyle=c.uiColor;
-    g.beginPath();g.arc(x,y,(act?6.5:5)*d,0,Math.PI*2);g.fill();
-    g.font=`700 ${9*d}px sans-serif`;g.fillStyle=act?'#ffffff':'#b8c7e8';
-    g.fillText(`C${c.id} ${c.label.split(' ')[0]}`,x+9*d,y+3*d);
-  }
-  // Live audio cursor
-  const cxp=px(cl.curProj[0]),cyp=py(cl.curProj[1]);
-  g.strokeStyle='#ffffff';g.lineWidth=1.5*d;
-  g.beginPath();g.arc(cxp,cyp,4.5*d,0,Math.PI*2);g.stroke();
-  g.fillStyle='#ffffff';
-  g.beginPath();g.arc(cxp,cyp,2*d,0,Math.PI*2);g.fill();
-}
-
-function djRenderTelemetry(res,t){
-  if(t-djLastUiMs<90)return;
-  djLastUiMs=t;
-  const a=res.analysis,o=res.output,cl=res.cluster;
-  const stEl=$('dj-state');
-  stEl.textContent=a.state.replace('_','-');
-  stEl.className='pill st-'+a.state;
-  $('dj-fx').textContent=o.primaryEffect;
-  $('dj-swatch').style.background=`rgb(${o.r*o.brightness|0},${o.g*o.brightness|0},${o.b*o.brightness|0})`;
-  if(cl){
-    const cp=$('oc-pill');
-    cp.textContent=`C${cl.clusterId} · ${cl.clusterLabel} ${(cl.confidence*100|0)}%`;
-    cp.style.borderColor=cl.clusterColor;cp.style.color=cl.clusterColor;
-    $('oc-meta').textContent=`Active: C${cl.clusterId} (${cl.clusterLabel}) · Samples: ${cl.bufferCount}/240`;
-    if(dj.settings.engineMode!=='classic')drawOculizerMap(cl);
-  }
-  const dbg=$('dj-dbg');
-  if(dbg&&dbg.offsetParent!==null){
-    const tr=a.energyTrend>0.03?'RISING':(a.energyTrend<-0.03?'FALLING':'STABLE');
-    const clLine=cl?`Cluster: C${cl.clusterId} ${cl.clusterLabel} (${(cl.confidence*100).toFixed(0)}%)  |  Centroid: ${(a.frame.centroid*100).toFixed(0)}%  Rolloff: ${(a.frame.rolloff*100).toFixed(0)}%  Flat: ${(a.frame.flatness*100).toFixed(0)}%  MFCC1: ${a.frame.mfcc1.toFixed(2)}\n`:'';
-    dbg.textContent=
-      `Engine: ${dj.settings.engineMode.toUpperCase()}  |  State: ${a.state} (${(a.timeInStateMs/1000).toFixed(1)}s)  |  Mode: ${dj.sim.active?'SIM ('+dj.sim.key+')':(srcKind||'No Audio')}\n`+
-      clLine+
-      `Energy: ${(a.smoothEnergy*100).toFixed(0)}%  Bass: ${(a.smoothBass*100).toFixed(0)}%  Flux: ${(a.smoothFlux*100).toFixed(0)}%  Punch: ${(a.smoothPunch*100).toFixed(0)}%  Bright: ${(a.smoothBrightness*100).toFixed(0)}%\n`+
-      `Trend: ${tr} (${a.energyTrend.toFixed(2)})  BuildUp: ${(a.buildupScore*100).toFixed(0)}%  BeatRate: ${a.beatRate.toFixed(2)}/s  BPM: ${a.frame.bpm||'--'}\n`+
-      `Output RGB: (${o.r}, ${o.g}, ${o.b})  Bright: ${(o.brightness*100).toFixed(0)}%  Strobe: ${o.strobe}  Effects: ${o.activeEffects.join(', ')||'None'}\n`+
-      `Last Transition: ${a.lastTransitionReason}`;
-  }
-}
-
-function djSyncUi(){
-  const s=dj.settings;
-  $('dj-toggle').classList.toggle('on',s.enabled);
-  $('dj-toggle').textContent=s.enabled?'Auto DJ: ON':'Auto DJ: OFF';
-  $('dj-mo').classList.toggle('on',s.manualOverride.active);
-  $('dj-mo').textContent=s.manualOverride.active?'Manual Override: ON':'Manual Override: OFF';
-  $('dj-resume').hidden=!(s.enabled&&s.manualOverride.active);
-  document.querySelectorAll('#dj-eng button').forEach(b=>b.classList.toggle('on',b.dataset.m===s.engineMode));
-  $('oc-panel').hidden=s.engineMode==='classic';
-  $('oc-pill').hidden=s.engineMode==='classic';
-  $('oc-k').value=s.oculizer.clusters;$('oc-kv').textContent=s.oculizer.clusters;
-  $('oc-r').value=Math.round(s.oculizer.melReactivity*100);$('oc-rv').textContent=Math.round(s.oculizer.melReactivity*100)+'%';
-  $('oc-adapt').classList.toggle('on',!!s.oculizer.adapt);
-  $('oc-adapt').textContent=s.oculizer.adapt?'Online Adapt: ON':'Online Adapt: OFF';
-  document.querySelectorAll('#dj-pers button').forEach(b=>b.classList.toggle('on',b.dataset.p===s.personality));
-  $('dj-int').value=Math.round(s.intensity*100);$('dj-intv').textContent=Math.round(s.intensity*100)+'%';
-  $('dj-pal').value=s.paletteMode;$('dj-cust').hidden=s.paletteMode!=='custom';
-  for(let i=0;i<3;i++)$('dj-c'+i).value=s.customColors[i];
-  document.querySelectorAll('#dj-effs button').forEach(b=>b.classList.toggle('on',!!s.effects[b.dataset.e]));
-  const adv=s.advanced;
-  $('da-sens').value=Math.round(adv.sensitivity*100);$('da-sensv').textContent=Math.round(adv.sensitivity*100)+'%';
-  $('da-tr').value=adv.transitionMs;$('da-trv').textContent=(adv.transitionMs/1000).toFixed(1)+'s';
-  $('da-bo').value=adv.minBlackoutMs;$('da-bov').textContent=adv.minBlackoutMs+'ms';
-  $('da-pl').value=Math.round(adv.pulseIntensity*100);$('da-plv').textContent=Math.round(adv.pulseIntensity*100)+'%';
-  $('da-fl').value=adv.flashDurationMs;$('da-flv').textContent=adv.flashDurationMs+'ms';
-  $('da-mb').value=Math.round(adv.maxBrightness*100);$('da-mbv').textContent=Math.round(adv.maxBrightness*100)+'%';
-  $('da-ei').value=Math.round(adv.effectIntensity*100);$('da-eiv').textContent=Math.round(adv.effectIntensity*100)+'%';
-  $('da-aw').value=adv.anticipationWindowMs;$('da-awv').textContent=(adv.anticipationWindowMs/1000).toFixed(1)+'s';
-  $('dj-journey').classList.toggle('on',dj.sim.active&&dj.sim.journey);
-  $('dj-sim-stop').hidden=!dj.sim.active;
-  $('dj-sim-lbl').textContent=dj.sim.active?(DJDirector.TEST_SCENARIOS[dj.sim.key]?.label||''):'';
-  document.querySelectorAll('#dj-scens button').forEach(b=>b.classList.toggle('on',dj.sim.active&&!dj.sim.journey&&b.dataset.k===dj.sim.key));
-}
-
-$('dj-toggle').onclick=()=>{
-  clearBlackoutState();
-  dj.settings.enabled=!dj.settings.enabled;
-  if(dj.settings.enabled){
-    dj.settings.manualOverride.active=false;
-    S.fx='none';ui();
-  }else{
-    dj.stopScenario();
-    if(srcKind){S.fx='beat';ui();sendCfg();}
-  }
-  djSyncUi();
-};
-$('dj-mo').onclick=()=>{
-  const mo=dj.settings.manualOverride;
-  mo.active=!mo.active;
-  if(mo.active){mo.color=[S.ch[1],S.ch[2],S.ch[3]];mo.brightness=S.ch[0]/255;mo.strobe=S.ch[4];}
-  djSyncUi();
-};
-$('dj-resume').onclick=()=>{dj.settings.manualOverride.active=false;djSyncUi();};
-
-document.querySelectorAll('#dj-eng button').forEach(b=>b.onclick=()=>{
-  dj.settings.engineMode=b.dataset.m;dj.settings.save();djSyncUi();
-  if(dj.settings.engineMode!=='classic'){sizeViz();if(dj.lastCluster)drawOculizerMap(dj.lastCluster);}
-});
-$('oc-k').oninput=()=>{dj.setClusterCount(+$('oc-k').value,now());djSyncUi();if(dj.lastCluster)drawOculizerMap(dj.lastCluster);};
-$('oc-r').oninput=()=>{dj.settings.oculizer.melReactivity=+$('oc-r').value/100;dj.settings.save();djSyncUi();};
-$('oc-adapt').onclick=()=>{dj.settings.oculizer.adapt=!dj.settings.oculizer.adapt;dj.settings.save();djSyncUi();};
-$('oc-recl').onclick=()=>{
-  const ok=dj.recluster(now());
-  $('oc-meta').textContent=ok?`Re-clustered ${dj.settings.oculizer.clusters} scenes via K-Means++!`:'Need more audio samples (play ~4s first)';
-  if(ok&&dj.lastCluster)drawOculizerMap(dj.lastCluster);
-};
-$('oc-rst').onclick=()=>{
-  dj.resetClusters(now());
-  $('oc-meta').textContent='Clusters reset to acoustic archetypes.';
-  if(dj.clusterer)drawOculizerMap({clusterId:0,clusterLabel:dj.clusterer.clusters[0].label,clusterColor:dj.clusterer.clusters[0].uiColor,clusters:dj.clusterer.clusters,curProj:[0,0],bufferCount:0,confidence:0.5});
-};
-
-document.querySelectorAll('#dj-pers button').forEach(b=>b.onclick=()=>{dj.settings.personality=b.dataset.p;dj.settings.save();djSyncUi();});
-$('dj-int').oninput=()=>{dj.settings.intensity=+$('dj-int').value/100;dj.settings.save();djSyncUi();};
-$('dj-pal').onchange=()=>{dj.settings.paletteMode=$('dj-pal').value;dj.settings.save();djSyncUi();};
-for(let i=0;i<3;i++)$('dj-c'+i).oninput=()=>{dj.settings.customColors[i]=$('dj-c'+i).value;dj.settings.save();};
-document.querySelectorAll('#dj-effs button').forEach(b=>b.onclick=()=>{
-  const k=b.dataset.e;dj.settings.effects[k]=!dj.settings.effects[k];dj.settings.save();djSyncUi();
-});
-
-const advBind=(id,fn)=>$(id).oninput=()=>{fn(+$(''+id).value);dj.settings.save();djSyncUi();};
-advBind('da-sens',v=>dj.settings.advanced.sensitivity=v/100);
-advBind('da-tr',v=>dj.settings.advanced.transitionMs=v);
-advBind('da-bo',v=>dj.settings.advanced.minBlackoutMs=v);
-advBind('da-pl',v=>dj.settings.advanced.pulseIntensity=v/100);
-advBind('da-fl',v=>dj.settings.advanced.flashDurationMs=v);
-advBind('da-mb',v=>dj.settings.advanced.maxBrightness=v/100);
-advBind('da-ei',v=>dj.settings.advanced.effectIntensity=v/100);
-advBind('da-aw',v=>dj.settings.advanced.anticipationWindowMs=v);
-
-Object.entries(DJDirector.TEST_SCENARIOS).forEach(([k,sc])=>{
-  const b=document.createElement('button');b.dataset.k=k;b.textContent=sc.label;
-  b.onclick=()=>{
-    clearBlackoutState();
-    if(dj.sim.active&&!dj.sim.journey&&dj.sim.key===k){dj.stopScenario();}
-    else{dj.startScenario(k,now());sizeViz();if(!vizRaf)vizRaf=requestAnimationFrame(drawViz);}
-    djSyncUi();
   };
-  $('dj-scens').appendChild(b);
-});
-$('dj-journey').onclick=()=>{
-  clearBlackoutState();
-  if(dj.sim.active&&dj.sim.journey)dj.stopScenario();
-  else{dj.reset(now());dj.startScenario('journey',now());sizeViz();if(!vizRaf)vizRaf=requestAnimationFrame(drawViz);}
-  djSyncUi();
-};
-$('dj-sim-stop').onclick=()=>{dj.stopScenario();djSyncUi();};
+}
+// Closing the page during a show: leave the user's own color on, not whatever moment the show was at
+addEventListener('pagehide',()=>{saveMap();mixEnd();});
 
-// Background ticker for Test Mode & graceful silence fade when audio stops
-setInterval(()=>{
-  if(!dj.settings.enabled)return;
-  const t=now();
-  if(dj.sim.active){
-    const f=dj.generateSimulatedFrame(t);
-    if(f){const res=dj.step(f);djRenderTelemetry(res,t);$('dj-sim-lbl').textContent=DJDirector.TEST_SCENARIOS[dj.sim.key]?.label||'';}
-  }else if(t-djLastAudioMs>180){
-    const res=dj.step({energy:0,bass:0,mid:0,high:0,beat:false,audioActive:false,timestamp:t});
-    djRenderTelemetry(res,t);
-  }
-},33);
-
-djSyncUi();
 renderFx();renSc();ui();badge();sizeViz();drawVizOnce();
-if(dj.clusterer)drawOculizerMap({clusterId:0,clusterLabel:dj.clusterer.clusters[0].label,clusterColor:dj.clusterer.clusters[0].uiColor,clusters:dj.clusterer.clusters,curProj:[0,0],bufferCount:0,confidence:0.5});
-loadState();loadWifi();wsConnect();
+loadState();loadWifi();wsConnect();pollSong(now());
+if(!LOCAL)$('sgs').textContent='MP3 files work here. To follow the Spotify app, open the controller with start-local-controller.command on your Mac.';
 </script>
 </body>
 </html>

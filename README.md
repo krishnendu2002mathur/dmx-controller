@@ -1,29 +1,25 @@
-# ESP32 DMX512 Controller & Intelligent DJ Lighting Director
+# ESP32 DMX512 Controller
 
-An ESP32 + MAX485 DMX512 lighting controller with an embedded web interface, low-latency WebSocket control, 25 hardware-rendered effects, Web OTA firmware updates, and an **Intelligent DJ Lighting Director** that reacts to musical structure (intros, grooves, build-ups, drops, breakdowns, and outros) from live **System / Tab Audio**, **MP3 files**, or **Microphone** input.
+An ESP32 + MAX485 DMX512 lighting controller with an embedded web interface, low-latency WebSocket control, 25 hardware-rendered effects, Web OTA firmware updates, and **Beat Sync** that makes the light follow live **System / Tab Audio**, **MP3 files**, or **Microphone** input.
 
 ---
 
 ## Features
 
-- **Hardware DMX512-A Output (`UART2`):** Lock-safe FreeRTOS TX task generating compliant DMX512 breaks (110 µs), MAB (16 µs), and 512-channel frames at ~40 Hz via a MAX485 RS-485 transceiver.
-- **Intelligent DJ Lighting Director:**
-  - 6-state musical state machine (**`AMBIENT`**, **`GROOVE`**, **`BUILD_UP`**, **`PEAK`**, **`BREAKDOWN`**, **`OUTRO`**) with hysteresis, minimum durations, anticipation dips, drop impact detection, and graceful silence fade-out.
-  - 9 modular lighting effects (**Smooth Color Fade**, **Breathing**, **Bass Pulse**, **Groove Pulse**, **Impact Flash**, **Blackout**, **Color Morph**, **Strobe** [off by default], **Randomized Accent**) managed by a strict priority resolver.
-  - 4 lighting personalities (**Chill**, **Balanced**, **Party**, **Aggressive**), 5 palette modes (**Automatic**, **Cool**, **Warm**, **Purple/Magenta**, **Custom**), Manual Override with smooth resume, and an 8-scenario **Test Mode + Debug View**.
+- **Hardware DMX512-A Output (`UART2`):** Lock-safe FreeRTOS TX task generating compliant DMX512 breaks (110 µs), MAB (16 µs), and 512-channel frames at ~43 Hz via a MAX485 RS-485 transceiver. Optional **Fast DMX**: 128 channels at 125 Hz, for lights that accept short frames.
+- **Beat Sync:** 7 beat modes plus **Auto Mix**, which picks the mode to suit the music. Slow fades when the beat slows down, blackout on sudden sound drops, nonstop flash on fast repeated beats.
+- **Knows the song:** follows the Spotify app on your Mac (song, position, timed lyrics) or reads a whole MP3, then plans build-ups, drops and choruses ahead.
+- **Trippy on repeating beats:** beat-locked color patterns that get stronger the longer a beat repeats.
 - **Musical Audio Analysis (Background-Tab Safe):**
   - Captures **System / Tab Audio** (YouTube, Spotify Web, etc. via `getDisplayMedia`), local **MP3/audio files**, or **Microphone**.
   - Runs an `AudioWorklet` on the audio thread (never throttled in background tabs) extracting 4-band onsets (`Kick`, `Snare`, `Hi-Hat`, `Mid`), BPM + Beat Lock, and **25-second song-reference dynamic loudness**, **spectral flux**, **transient punch (crest factor)**, and **spectral brightness**.
 - **25 Built-in ESP32 Effects + Smooth Crossfades:**
   - Categorized into **Chill**, **Party**, **Nature**, and **Holiday** — all rendered on the ESP32 so they continue running even when your phone or laptop disconnects.
-  - All effect buttons and the **Blackout** button act as **toggle buttons** (toggling Blackout off restores your previous look/effect/DJ state).
+  - All effect buttons and the **Blackout** button act as **toggle buttons** (toggling Blackout off restores your previous look or effect).
 - **Low-Latency WebSocket (`:81`) + HTTP (`:80`) + CORS:**
   - Binary WebSocket frames for smooth real-time control, with automatic HTTP fallback.
   - CORS enabled so the UI can run either directly from the ESP32 or from `http://localhost:8080` for secure-context System Audio capture.
-- **Oculizer-Inspired Mel-FFT & Adaptive ML Scene Clustering (`web/oculizer_engine.js`):**
-  - 24-band HTK Mel-scaled FFT filterbank (40 Hz–14 kHz), 8 MFCCs, spectral centroid, 85% rolloff, spectral flatness, and Mel spectral flux computed live in the browser with zero external dependencies.
-  - Online 2D PCA projection + adaptive K-Means / K-Means++ scene clustering (`3–8` scenes) with live **2D PCA Cluster Map** and **24-Band Mel FFT** visualizer.
-  - 3 Director engine modes: **Hybrid (FSM + Oculizer)**, **Pure Oculizer (Mel + K-Means)**, and **Classic FSM (v1.0)**.
+- **24-Band Mel FFT visualizer** and spectral features (`web/mel_analyzer.js`), computed live in the browser with no dependencies.
 - **Versioned Firmware Releases & Rollback:**
   - Every `pio run` embeds the version from `VERSION` (`include/fw_version.h`) and automatically archives an OTA-ready binary to `firmware/esp32-dmx-v<VERSION>.bin` (documented in `CHANGELOG.md`).
   - Revert to an earlier release anytime by uploading its archived `.bin` (e.g. `firmware/esp32-dmx-v1.0.0.bin`) in **Firmware Update (OTA)**.
@@ -85,16 +81,21 @@ DMX/
 │   ├── esp32-dmx-v1.0.0.bin            # Archived baseline v1.0.0 firmware (for instant OTA rollback)
 │   └── esp32-dmx-v1.1.0.bin            # Auto-archived versioned firmware binary
 ├── src/
-│   └── main.cpp                        # ESP32 firmware: UART2 DMX512 TX, 25 effects, Beat Engine, HTTP :80, WS :81, OTA, NVS
+│   └── main.cpp                        # ESP32 firmware: UART2 DMX512 TX, 25 effects, HTTP :80, WS :81, OTA, NVS
 ├── include/
+│   ├── beat_engine.h                   # Beat Sync renderer: beat modes, beat clock, trippy looks (also runs in test/)
 │   ├── fw_version.h                    # Auto-generated FW_VERSION macro from VERSION
 │   └── web_ui.h                        # Auto-generated gzipped web UI byte array (do not edit manually)
 ├── web/
-│   ├── index.html                      # Web controller UI, AudioWorklet + Mel-FFT analyzer, 2D PCA map, OTA & Wi-Fi settings
-│   ├── oculizer_engine.js              # Oculizer-inspired 24-band Mel-FFT, MFCCs, online 2D PCA & adaptive K-Means clusterer
-│   ├── dj_director.js                  # Modular Intelligent DJ Lighting Director (Hybrid / Pure Oculizer / Classic FSM)
+│   ├── index.html                      # Web controller UI, AudioWorklet + Mel-FFT analyzer, OTA & Wi-Fi settings
+│   ├── mel_analyzer.js                 # 24-band Mel-FFT, MFCCs and spectral features
+│   ├── beat_hits.js                    # Picks real beats out of the detections, spots fast rolls and repeating patterns
+│   ├── song_map.js                     # Whole-song map: parts, drops, what comes next
+│   ├── lyrics.js                       # Timed lyrics and the Lyrics & Voice show
+│   ├── music_mood.js                   # Music states, slow-beat detection, Auto Mix, sound-drop detection
 │   └── start-local-controller.command  # macOS launcher serving web/ on http://localhost:8080 for System Audio capture
 └── tools/
+    ├── local_server.py                 # Serves web/ on localhost and reads the current song from the Spotify app (macOS)
     ├── release_firmware.py             # Pre/post build script: syncs include/fw_version.h & archives firmware/esp32-dmx-v<VER>.bin
     └── embed_web.py                    # Pre-build script: inlines JS modules, minifies & gzips into include/web_ui.h
 ```
@@ -147,79 +148,30 @@ Modern browsers restrict `getDisplayMedia` (System/Tab audio) and `getUserMedia`
 To use **System / Tab Audio** on macOS/desktop:
 1. **Recommended:** Double-click `web/start-local-controller.command` (or run `python3 -m http.server 8080 --directory web --bind 127.0.0.1` and open `http://localhost:8080`).
 2. Enter `esp32-dmx.local` (or your ESP32's IP) in the top-right address box and click **Connect** (status turns green **`Live`**).
-3. Enable **Auto DJ: ON** (or use legacy Beat Sync), click **System / Tab Audio**, and in the browser picker choose a **Chrome Tab** (with **"Also share tab audio"** checked) or **Entire Screen** (with **"Also share system audio"** checked).
+3. Click **System / Tab Audio**, and in the browser picker choose a **Chrome Tab** (with **"Also share tab audio"** checked) or **Entire Screen** (with **"Also share system audio"** checked).
 
 *(Alternative: in Chrome, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://esp32-dmx.local` or `http://<esp32-ip>`, set Enabled, and relaunch.)*
 
 ---
 
-## How to Use the DJ Lighting Director (Step-by-Step Guide)
+### Following Spotify
 
-The **DJ Lighting Director** acts like a virtual lighting operator — it listens to the music's energy, bass, drum rolls, and silence to choose moods, build tension, cut to **blackout right before drops**, and explode with flashes and full-spectrum colors on the drop.
+1. Play music in the **Spotify app** on your Mac (not the web player) and open the controller with `web/start-local-controller.command`.
+2. The first time, macOS asks whether Terminal may control Spotify. Click **OK**. It is only used to read the song and position.
+3. Click **System / Tab Audio**, choose **Entire Screen** and turn on **"Also share system audio"**.
 
-### Quick Start (30 Seconds)
-1. **Open the controller:**
-   - For **System / Tab Audio** (Spotify Web, YouTube, Apple Music): double-click `web/start-local-controller.command` (opens `http://localhost:8080`), make sure the top-right badge shows green **`Live`**.
-   - For **MP3 File** playback: you can open `http://esp32-dmx.local` (or the ESP32 IP) directly.
-2. **Turn on Auto DJ:** In the **DJ Lighting Director** card, click **`Auto DJ: OFF`** so it turns blue (**`Auto DJ: ON`**).
-3. **Start your music source:** In the **Beat Sync** card at the top, click **`System / Tab Audio`** (make sure **"Also share tab/system audio"** is checked), **`MP3 File`**, or **`Microphone`**.
-   - *Tip:* When **Auto DJ: ON** is active, the Beat Sync card acts as the audio input & BPM visualizer while the DJ Director drives the PAR light.
-4. **Pick a Personality:**
-   - **`Chill`** — Calm lounge/dinner vibes. Lower brightness, slow full-spectrum cool/emerald fades, gentle breathing, minimal flashes, no strobe.
-   - **`Balanced`** — Best all-rounder. Smooth atmospheric intros, punchy groove beats, pre-drop blackouts, and selective white drop flashes.
-   - **`Party`** — High-energy house party. Faster full-spectrum color accents, frequent snare/drop flashes, stronger bass punches, and short strobe bursts (if Strobe is toggled on).
-   - **`Aggressive`** — Maximum club/EDM energy. Fastest color transitions, sharpest kick punches, frequent impact flashes, and punchy strobe bursts on drops & peaks.
-5. **Choose your Color Palette:**
-   - **`Automatic (Full-Spectrum Moods)`** *(default)* — Uses the full RGB spectrum tailored to each musical section (blues/teals/emeralds in quiet sections → cyans/greens/purples/golds in grooves → hot oranges/magentas/limes/reds in build-ups → full vivid festival colors on drops/peaks).
-   - **`Full Spectrum (All Colors)`** — Cycles through all vivid rainbow colors across every state.
-   - **`Cool`**, **`Warm`**, **`Purple / Magenta`**, or **`Custom Palette`** (reveals 3 color pickers).
+Spotify does not offer its song analysis to new apps, so the light learns a song while it plays. The first play follows the music live plus the lyrics; from the second play on, drops are planned ahead. Only the song name and singer are sent to the lyrics service (lrclib.net). Turn off **Find by itself** to stop that.
 
-### Director Effect Toggles
-Every effect button toggles ON (blue) or OFF (dark):
-- **`Bass Pulse`** — Punches brightness on every kick/groove beat.
-- **`Impact Flash`** — Fires crisp white/bright flashes on drops and strong snares.
-- **`Strobe`** — Off by default for safety. Toggle ON for short, controlled DMX CH 5 strobe bursts on drops, build-up climaxes, and heavy peaks (works in `Balanced`, `Party`, and `Aggressive`).
-- **`Blackout`** — Enables intentional darkness: **pre-drop hard blackouts** right before drops, dramatic blackouts on breakdowns, and occasional pauses in quiet ambient sections.
-- **`Breathing`** — Smooth slow breathing during `AMBIENT` and `BREAKDOWN`.
-- **`Color Morph`** — Continuous smooth color transitions through the active palette.
+### Light Reaction modes
+**Light Reaction** sets how the light follows the beat. **Auto Mix** moves through all seven modes to suit the music, changing about every 16 beats, and uses the full color spectrum. Pick a single mode to stay on it.
 
-### Recommended Presets
-| Vibe | Personality | Palette | Effect Toggles |
-| --- | --- | --- | --- |
-| **Lounge / Chill** | `Chill` | `Automatic` or `Cool` | Breathing, Color Morph, Blackout (`Strobe` OFF) |
-| **House Party** | `Party` | `Automatic` or `Full Spectrum` | Bass Pulse, Impact Flash, Blackout, Color Morph, Breathing |
-| **Club / EDM Drop** | `Aggressive` | `Full Spectrum` | All ON (including **`Strobe`**) |
+When the beat slows down or the music goes quiet, every mode switches to slow fades with no strobe or snare flash. Normal effects return when the beat picks up.
 
-### Manual Override & Blackout Toggle
-- **Instant Manual Override:** While Auto DJ is running, touching any **Brightness / R / G / B** slider or color swatch immediately switches to **Manual Override: ON** so you can take full control. Click **`Resume Auto DJ`** to fade smoothly back into automatic choreography.
-- **Blackout Toggle:** Clicking **`Blackout`** at the top immediately kills the light (`Blackout: ON`, red) — overriding every effect and flash. Clicking it again restores your exact previous state.
-- **Test Without Music:** Expand **Test Mode & Debug View** and click **`Full Song Demo`** (or any of the 8 individual sections) to watch the PAR light walk through Intro → Groove → Build-Up → Pre-Drop Blackout → Drop Flash → Peak → Breakdown → Outro while inspecting live telemetry (`Energy`, `Bass`, `Flux`, `Punch`, `Bright`, `Trend`, and transition reasons).
+- **Repeating beat:** the light gets trippier the longer the same pattern goes on. Set how much with **Trippy on repeating beats**.
+- **Fast repeated beat ("nananana"):** Auto Mix and Party flash nonstop with spinning colors until it ends (at most 3 s).
+- **Sound suddenly drops by 80%:** the light goes completely dark until the sound returns.
 
----
-
-## Intelligent DJ Lighting Director Architecture
-
-Implemented in `web/dj_director.js` as 6 cleanly separated components:
-
-1. **`LightingSettings`** — Manages personalities (`chill`, `balanced`, `party`, `aggressive`), effect toggles, palette mode, manual override, emergency blackout, and advanced timing/sensitivity controls (saved in `localStorage`).
-2. **`ColorPaletteManager`** — State-specific RGB palettes with gamma-corrected smooth interpolation and seeded deterministic PRNG (`mulberry32`) for controlled palette accents.
-3. **`MusicStateAnalyzer`** — Consumes normalized audio features (`energy`, `bass`, `mid`, `high`, `flux`, `brightness`, `punch`, `beat`, `snare`, `hat`, `bpm`, `beatConfidence`) and runs a hysteresis-protected 6-state machine:
-   - **`AMBIENT`** (5–20% brightness, deep blue/indigo/cyan breathing, occasional short blackouts)
-   - **`GROOVE`** (20–50%, purple/magenta/cyan, beat-synced rhythmic pulses)
-   - **`BUILD_UP`** (progressive brightness & pulse ramp, magenta/red/orange, pre-drop anticipation dip)
-   - **`PEAK`** (65–100%, saturated red/violet/magenta, strong bass pulses, selective white impact flashes, optional short strobe bursts)
-   - **`BREAKDOWN`** (rapid drop + contrast blackout, deep blue/purple, detects sudden energy drops and vocal/pad-only passages)
-   - **`OUTRO`** (gradual fade down to atmospheric dark blue or blackout on sustained decline/silence)
-4. **`EffectEngine`** — Executes all 9 reusable effects and resolves conflicts via strict priority:
-   1. Emergency / Manual Blackout
-   2. Manual User Override *(smooth blend on resume)*
-   3. Impact Flash
-   4. Strobe Burst *(disabled by default)*
-   5. State Choreography / Intentional Blackout / Anticipation Dip
-   6. Bass Pulse / Groove Pulse
-   7. Background Breathing / Color Morph / Color Fade
-5. **`LightingDirector`** — Orchestrates state transitions, anticipation/drop handling, and includes an 8-scenario **Test Mode** (`intro`, `groove`, `buildup`, `drop`, `peak`, `breakdown`, `quiet`, `outro` + **Full Song Demo**).
-6. **`LightingOutputController`** — Throttles and emits final `(brightness, r, g, b, strobe)` frames through the existing WebSocket `:81` transport.
+> **Warning:** strobe and fast color changes can trigger seizures in people with photosensitive epilepsy. Warn guests, or pick a Light Reaction without strobe such as Rainbow Groove and set **Trippy on repeating beats** to 0.
 
 ---
 
@@ -240,7 +192,7 @@ All effect buttons toggle ON/OFF on click:
 | Method & Path | Description |
 | --- | --- |
 | `GET /` | Serves gzipped single-file web controller UI |
-| `GET /api/dmx` | Returns current JSON state: `{"fx","sp","c":[...],"names":"..."}` |
+| `GET /api/dmx` | Returns current JSON state: `{"ver","hz","fast","fx","sp","c":[...],"names":"..."}` |
 | `POST /api/msg` | HTTP fallback for binary control protocol (`d=csv,bytes`) |
 | `POST /api/ota` | Multipart firmware `.bin` upload & automatic reboot |
 | `GET /api/wifi` | Returns current Wi-Fi mode (`STA`/`AP`), SSID, saved SSID, and IP |
@@ -248,12 +200,15 @@ All effect buttons toggle ON/OFF on click:
 | `POST /api/wifi` | Saves `ssid` + `pass` to NVS and reboots |
 | `POST /api/wifi/reset` | Clears saved Wi-Fi credentials and reboots into AP mode |
 
-### WebSocket Binary Protocol (Port 81, up to 3 concurrent clients)
+### WebSocket Binary Protocol (Port 81, up to 5 concurrent clients)
 | Opcode (`byte[0]`) | Payload | Action |
 | --- | --- | --- |
 | `1` | `[1, stopFx, ch1..ch8]` | Set DMX channels 1–8 (`stopFx=1` exits active effect) |
+| `5` | `[5]` | WebSocket only: this page takes control. While it keeps sending, other pages are ignored and get `[5]` back |
 | `2` | `[2, mode, decay, glow]` | Start / configure legacy ESP32 Beat Mode (`mode 0..6`) |
-| `3` | `[3, flags, strength, bass, mid, high]` | Stream legacy audio frame (`flags`: `1=kick`, `2=snare`, `4=hat`) |
+| `3` | `[3, flags, strength, bass, mid, high]` | Stream legacy audio frame (`flags`: `1=kick`, `2=snare`, `4=hat`, `8=strobe burst`) |
+| `6` | `[6, trip, build, msHi, msLo]` | Beat show extras: trippiness, build-up to a drop (`255` = dark), ms between beats |
+| `7` | `[7, fast]` | DMX speed: `0` standard, `1` fast |
 | `4` | `[4, effectId, speed]` | Select built-in effect (`0=none`, `1..25=effects`, `speed 1..100`) |
 
 ---
@@ -262,5 +217,4 @@ All effect buttons toggle ON/OFF on click:
 
 - **Webpage shows `HTTP` instead of `Live`:** WebSocket port `81` is reconnecting (check that your device and ESP32 are on the same Wi-Fi subnet). Control still works over HTTP fallback.
 - **No audio captured in System / Tab Audio:** Make sure **"Also share tab audio"** / **"Also share system audio"** is toggled ON in the browser share dialog, and that the page is opened via `http://localhost:8080` (using `start-local-controller.command`).
-- **Strobe never fires in Auto DJ Mode:** Strobe is disabled by default for safety. Toggle **Strobe** ON under **Director Effect Toggles** (and use `Balanced`, `Party`, or `Aggressive` personality).
 - **Cannot reach `esp32-dmx.local`:** Check the IP address printed on Serial (`115200` baud) or in your router's DHCP table, or connect directly to the `ESP32-DMX` AP if Wi-Fi fails.

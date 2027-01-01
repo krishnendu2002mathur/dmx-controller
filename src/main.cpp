@@ -7,7 +7,10 @@
 #include <WiFi.h>
 #include <base64.h>
 #include <driver/uart.h>
+#include <esp_ota_ops.h>
+#include <esp_rom_crc.h>
 #include <rom/ets_sys.h>
+#include "beat_engine.h"
 #include "fw_version.h"
 #include "web_ui.h"
 
@@ -17,8 +20,10 @@ constexpr int DMX_TX_PIN = 17;
 constexpr int DMX_EN_PIN = 4;
 constexpr uart_port_t DMX_UART = UART_NUM_2;
 
-// CH1 Brightness, CH2 R, CH3 G, CH4 B, CH5 Flicker/Strobe, CH6-8 Aux
-constexpr int NUM_CH = 8;
+// Standard DMX sends all 512 channels, about 43 times a second. The light only listens to 8 of them, so
+// "fast" mode sends 128 and reaches 125 updates a second. Some lights only accept standard frames.
+constexpr size_t SLOTS_STD = 512, SLOTS_FAST = 128;
+constexpr uint32_t FAST_FRAME_MS = 8;
 constexpr uint16_t FADE_MS = 450;  // crossfade when switching effects
 
 constexpr const char *AP_SSID = "ESP32-DMX";
@@ -44,16 +49,6 @@ static const char *const EFFECT_NAMES[] = {
 constexpr uint8_t EFFECT_COUNT = sizeof(EFFECT_NAMES) / sizeof(EFFECT_NAMES[0]);
 static_assert(EFFECT_COUNT == EFF_BEAT + 1, "EFFECT_NAMES out of sync");
 
-// Beat modes (must match <select id="bm"> values in web/index.html)
-enum BeatMode : uint8_t { BM_JUMP, BM_RANDOM, BM_PUNCH, BM_STROBE, BM_WARMCOOL, BM_SPECTRUM, BM_GROOVE };
-
-struct BeatIn {
-  uint8_t mode = BM_JUMP, decay = 35, glow = 30;    // decay 0..100, glow 0..255
-  uint8_t str = 0, bass = 0, mid = 0, high = 0;     // latest audio frame
-  uint16_t kSeq = 0, sSeq = 0, hSeq = 0;            // kick / snare / hat event counters
-  uint32_t lastMs = 0;                              // last audio frame time
-};
-
 // ===================== Shared State =====================
 static Preferences prefs;
 static WebServer server(80);
@@ -64,6 +59,8 @@ static uint8_t chVal[NUM_CH] = {255, 255, 255, 255, 0, 0, 0, 0};
 static EffectId activeEff = EFF_NONE;
 static uint8_t effSpeed = 50;
 static BeatIn beat;
+static volatile bool fastDmx = false;
+static volatile uint16_t dmxHz = 0;  // measured
 static volatile bool otaBusy = false;
 static volatile bool stateDirty = false;
 static volatile uint32_t lastChangeMs = 0;
@@ -71,47 +68,6 @@ static volatile uint32_t lastChangeMs = 0;
 static char savedSsid[33] = {0};
 static char savedPass[65] = {0};
 static bool staConnected = false;
-
-// ===================== Color Helpers =====================
-static const uint8_t PAL8[8][3] = {
-  {255, 0, 0}, {0, 255, 40}, {0, 60, 255}, {255, 200, 0},
-  {255, 0, 170}, {0, 230, 255}, {255, 70, 0}, {150, 0, 255}
-};
-
-// Smooth 0..255 -> 0..255 -> 0 S-curve wave, integer only
-static uint8_t wave8(uint8_t x) {
-  uint8_t h = (x < 128) ? x : (255 - x);
-  if (h < 64) return uint8_t((h * h) >> 5);
-  uint8_t k = 127 - h;
-  return uint8_t(255 - ((k * k) >> 5));
-}
-
-static inline uint8_t scale8(uint8_t v, uint8_t s) { return uint8_t((uint16_t(v) * s + 255) >> 8); }
-static inline uint8_t lerp8(uint8_t a, uint8_t b, uint8_t t) { return uint8_t(a + ((int(b) - a) * t) / 255); }
-
-static void hsv2rgb(uint16_t hDeg, uint8_t s, uint8_t v, uint8_t &r, uint8_t &g, uint8_t &b) {
-  uint16_t h = hDeg % 360;
-  uint8_t reg = h / 60, rem = (h % 60) * 255 / 60;
-  uint8_t p = scale8(v, 255 - s);
-  uint8_t q = scale8(v, 255 - scale8(s, rem));
-  uint8_t t = scale8(v, 255 - scale8(s, 255 - rem));
-  switch (reg) {
-    case 0: r = v; g = t; b = p; break;
-    case 1: r = q; g = v; b = p; break;
-    case 2: r = p; g = v; b = t; break;
-    case 3: r = p; g = q; b = v; break;
-    case 4: r = t; g = p; b = v; break;
-    default: r = v; g = p; b = q; break;
-  }
-}
-
-// Blend through a palette; pos is in 1/256 steps between entries (wraps)
-static void palMix(const uint8_t pal[][3], uint8_t n, uint16_t pos, uint8_t &r, uint8_t &g, uint8_t &b) {
-  uint8_t i1 = (pos >> 8) % n, i2 = (i1 + 1) % n, t = pos & 0xFF;
-  r = lerp8(pal[i1][0], pal[i2][0], t);
-  g = lerp8(pal[i1][1], pal[i2][1], t);
-  b = lerp8(pal[i1][2], pal[i2][2], t);
-}
 
 static void jsonEsc(const char *src, char *dst, size_t max) {
   size_t o = 0;
@@ -261,95 +217,6 @@ static void renderEffect(EffectId eff, uint8_t sp, uint32_t ms, uint32_t t,
   out[1] = r; out[2] = g; out[3] = b;
 }
 
-// ===================== Beat Engine (runs at DMX frame rate) =====================
-// The browser only sends tiny audio frames (events + band levels); all smoothing,
-// decay and color logic runs here so the light is smooth regardless of Wi-Fi jitter.
-static void renderBeat(const BeatIn &bi, uint32_t ms, const uint8_t in[NUM_CH], uint8_t out[NUM_CH]) {
-  static uint16_t sk, ss, sh;
-  static bool init = false;
-  static float env = 0, flash = 0, hue = 0, hueVel = 25;
-  static uint8_t ci = 0, warm = 0;
-  static uint32_t lastMs = 0, strobeEnd = 0;
-
-  if (!init) { sk = bi.kSeq; ss = bi.sSeq; sh = bi.hSeq; init = true; }
-  float dt = lastMs ? float(ms - lastMs) : 25.f;
-  if (dt > 100.f) dt = 100.f;
-  lastMs = ms;
-
-  const bool kick = bi.kSeq != sk, snare = bi.sSeq != ss, hat = bi.hSeq != sh;
-  sk = bi.kSeq; ss = bi.sSeq; sh = bi.hSeq;
-
-  const bool stale = (ms - bi.lastMs) > 2000;
-  const float fb = stale ? 0 : bi.bass / 255.f, fm = stale ? 0 : bi.mid / 255.f, fh = stale ? 0 : bi.high / 255.f;
-  const float st = bi.str / 255.f, hitLv = 0.55f + 0.45f * st;
-  const float glow = bi.glow / 255.f;
-
-  float k = dt / (70.f + bi.decay * 9.f);  // decay 70..970 ms
-  env *= 1.f - (k > 1.f ? 1.f : k);
-  float kf = dt / 55.f;
-  flash *= 1.f - (kf > 1.f ? 1.f : kf);
-
-  uint8_t r = in[1], g = in[2], b = in[3];
-  float lvl;
-  bool useBass = false;
-
-  switch (bi.mode) {
-    case BM_RANDOM:
-      if (kick) { uint8_t n; do n = random(8); while (n == ci); ci = n; env = hitLv; }
-      r = PAL8[ci][0]; g = PAL8[ci][1]; b = PAL8[ci][2];
-      break;
-    case BM_PUNCH:
-      if (kick) env = hitLv;
-      if (!r && !g && !b) r = g = b = 255;
-      useBass = true;
-      break;
-    case BM_STROBE:
-      if (kick) { ci = (ci + 1) & 7; env = hitLv; if (bi.str > 200) strobeEnd = ms + 130; }
-      if (snare) flash = 1.f;
-      r = PAL8[ci][0]; g = PAL8[ci][1]; b = PAL8[ci][2];
-      break;
-    case BM_WARMCOOL:
-      if (kick) { warm ^= 1; env = hitLv; }
-      if (warm) { r = 255; g = 70; b = 0; } else { r = 0; g = 150; b = 255; }
-      break;
-    case BM_SPECTRUM:
-      if (kick) env = hitLv * 0.6f;
-      r = uint8_t(fb * fb * 255); g = uint8_t(fm * fm * 255); b = uint8_t(fh * fh * 255);
-      useBass = true;
-      break;
-    case BM_GROOVE:
-      if (kick) { hueVel += 70.f + 110.f * st; env = hitLv; }
-      if (hat) hue += 6.f;
-      hueVel += (25.f - hueVel) * (dt / 700.f);
-      hue += hueVel * dt / 1000.f;
-      if (hue >= 360.f) hue -= 360.f;
-      hsv2rgb(uint16_t(hue), 255, 255, r, g, b);
-      useBass = true;
-      break;
-    case BM_JUMP:
-    default:
-      if (kick) { ci = (ci + 1) & 7; env = hitLv; }
-      r = PAL8[ci][0]; g = PAL8[ci][1]; b = PAL8[ci][2];
-      break;
-  }
-
-  float e = env;
-  if (useBass) { float bb = fb * fb; if (bi.mode == BM_SPECTRUM) bb = fb > fm ? (fb > fh ? fb : fh) : (fm > fh ? fm : fh); if (bb > e) e = bb; }
-  lvl = glow + (1.f - glow) * e;
-  if (lvl > 1.f) lvl = 1.f;
-
-  if (flash > 0.02f) {  // snare flash toward white
-    uint8_t f = uint8_t(flash * 255);
-    r = lerp8(r, 255, f); g = lerp8(g, 255, f); b = lerp8(b, 255, f);
-    if (lvl < flash) lvl = flash;
-  }
-
-  out[0] = uint8_t(in[0] * lvl);
-  out[1] = r; out[2] = g; out[3] = b;
-  out[4] = (ms < strobeEnd) ? 200 : 0;
-  out[5] = in[5]; out[6] = in[6]; out[7] = in[7];
-}
-
 // ===================== DMX512 TX Task =====================
 static void dmxTxTask(void *) {
   uint8_t frame[1 + 512] = {0};
@@ -358,9 +225,16 @@ static void dmxTxTask(void *) {
   uint32_t fadeT0 = 0, lastMs = millis();
   bool fading = false;
   uint64_t phase = 0;  // speed-scaled time accumulator (x50)
+  uint32_t hzT0 = lastMs, frames = 0;
+  TickType_t wake = xTaskGetTickCount();
 
   while (true) {
     if (otaBusy) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
+
+    // Wait first, then render: the light gets the newest state, not one that waited behind the last frame
+    if (fastDmx) vTaskDelayUntil(&wake, pdMS_TO_TICKS(FAST_FRAME_MS));
+    else { vTaskDelay(pdMS_TO_TICKS(2)); wake = xTaskGetTickCount(); }
+    uart_wait_tx_done(DMX_UART, pdMS_TO_TICKS(50));
 
     EffectId ef;
     uint8_t sp;
@@ -397,14 +271,15 @@ static void dmxTxTask(void *) {
     memcpy(lastOut, out, NUM_CH);
     memcpy(frame + 1, out, NUM_CH);
 
-    // DMX break (>=88us) + mark-after-break (>=8us), then start code + 512 slots
-    uart_wait_tx_done(DMX_UART, pdMS_TO_TICKS(50));
+    // DMX break (>=88us) + mark-after-break (>=8us), then start code + slots
     uart_set_line_inverse(DMX_UART, UART_SIGNAL_TXD_INV);
     ets_delay_us(110);
     uart_set_line_inverse(DMX_UART, UART_SIGNAL_INV_DISABLE);
     ets_delay_us(16);
-    uart_write_bytes(DMX_UART, reinterpret_cast<const char *>(frame), sizeof(frame));
-    vTaskDelay(pdMS_TO_TICKS(2));
+    uart_write_bytes(DMX_UART, reinterpret_cast<const char *>(frame), 1 + (fastDmx ? SLOTS_FAST : SLOTS_STD));
+
+    frames++;
+    if (ms - hzT0 >= 1000) { dmxHz = uint16_t((frames * 1000 + (ms - hzT0) / 2) / (ms - hzT0)); frames = 0; hzT0 = ms; }
   }
 }
 
@@ -421,15 +296,18 @@ static void initDmx() {
   uart_driver_install(DMX_UART, 256, 1024, 0, nullptr, 0);
   uart_param_config(DMX_UART, &cfg);
   uart_set_pin(DMX_UART, DMX_TX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-  xTaskCreatePinnedToCore(dmxTxTask, "dmxTx", 4096, nullptr, 2, nullptr, 1);
+  xTaskCreatePinnedToCore(dmxTxTask, "dmxTx", 4096, nullptr, 10, nullptr, 1);  // core 1, ahead of the web server
 }
 
 // ===================== Binary Control Protocol =====================
 // Same messages over WebSocket (port 81, binary) or HTTP POST /api/msg (d=csv bytes):
 //  [1, stopFx, c1..c8]           set channels (stopFx=1 -> manual mode)
 //  [2, mode, decay, glow]        start / update beat mode
-//  [3, flags, str, bass, mid, hi] audio frame (flags: 1=kick 2=snare 4=hat)
+//  [3, flags, str, bass, mid, hi] audio frame (flags: 1=kick 2=snare 4=hat 8=strobe burst)
 //  [4, effectId, speed]          select effect (+speed)
+//  [5]                           WebSocket only: this page takes control (see wsAllowed)
+//  [6, trip, build, msHi, msLo]  beat show extras: trippiness, build-up to a drop, time between beats
+//  [7, fast]                     DMX speed: 0 = standard, 1 = fast
 static void processMsg(const uint8_t *d, size_t n) {
   if (!n) return;
   const uint32_t now = millis();
@@ -455,6 +333,7 @@ static void processMsg(const uint8_t *d, size_t n) {
         if (d[1] & 1) beat.kSeq++;
         if (d[1] & 2) beat.sSeq++;
         if (d[1] & 4) beat.hSeq++;
+        if (d[1] & 8) beat.tSeq++;
         beat.str = d[2]; beat.bass = d[3]; beat.mid = d[4]; beat.high = d[5];
         beat.lastMs = now;
       }
@@ -467,16 +346,27 @@ static void processMsg(const uint8_t *d, size_t n) {
         stateDirty = true; lastChangeMs = now;
       }
       break;
+    case 6:
+      if (n >= 5) {
+        beat.trip = d[1]; beat.build = d[2];
+        beat.periodMs = uint16_t(d[3] << 8 | d[4]);
+        beat.showMs = now;
+      }
+      break;
+    case 7:
+      if (n >= 2) { fastDmx = d[1] != 0; stateDirty = true; lastChangeMs = now; }
+      break;
   }
   portEXIT_CRITICAL(&dmxMux);
 }
 
-// ===================== Minimal WebSocket Server (port 81, up to 3 clients) =====================
-constexpr int WS_MAX = 3;
+// ===================== Minimal WebSocket Server (port 81, up to 5 clients) =====================
+constexpr int WS_MAX = 5;
 struct WsConn {
   NetworkClient c;
   bool up = false;
   size_t len = 0;
+  uint32_t toldMs = 0;
   uint8_t rx[256];
 };
 static WsConn wsc[WS_MAX];
@@ -524,6 +414,24 @@ static void wsSend(WsConn &w, uint8_t op, const uint8_t *p, size_t n) {
 
 static void wsDrop(WsConn &w) { w.up = false; w.len = 0; w.c.stop(); }
 
+// Two open pages must not fight over the light. The page that last took control ([5]) keeps it while it
+// is sending; messages from other pages are dropped and answered with [5] so they can say so.
+static WsConn *wsOwner = nullptr;
+static uint32_t wsOwnerMs = 0;
+
+static bool wsAllowed(WsConn &w, const uint8_t *p, size_t n) {
+  const uint32_t now = millis();
+  if (n && p[0] == 5) { wsOwner = &w; wsOwnerMs = now; return false; }
+  if (&w == wsOwner) { wsOwnerMs = now; return true; }
+  if (!wsOwner || !wsOwner->up || now - wsOwnerMs > 3000) return true;
+  if (now - w.toldMs > 1000) {
+    w.toldMs = now;
+    const uint8_t busy = 5;
+    wsSend(w, 0x2, &busy, 1);
+  }
+  return false;
+}
+
 static void wsService(WsConn &w) {
   if (!w.up) return;
   if (!w.c.connected()) { wsDrop(w); return; }
@@ -553,7 +461,7 @@ static void wsService(WsConn &w) {
     uint8_t *pl = w.rx + pos + hdr;
     if (masked) { const uint8_t *m = pl - 4; for (size_t i = 0; i < len; i++) pl[i] ^= m[i & 3]; }
 
-    if (op == 0x1 || op == 0x2) processMsg(pl, len);
+    if (op == 0x1 || op == 0x2) { if (wsAllowed(w, pl, len)) processMsg(pl, len); }
     else if (op == 0x8) { wsSend(w, 0x8, nullptr, 0); wsDrop(w); return; }
     else if (op == 0x9) wsSend(w, 0xA, pl, len < 125 ? len : 125);
     pos += hdr + len;
@@ -569,6 +477,7 @@ static void wsPoll() {
       for (int i = 0; i < WS_MAX; i++) if (!wsc[i].up) { slot = i; break; }
       if (slot < 0) { slot = wsEvict; wsEvict = (wsEvict + 1) % WS_MAX; wsDrop(wsc[slot]); }
       WsConn &w = wsc[slot];
+      if (wsOwner == &w) wsOwner = nullptr;
       w.c = nc;
       w.c.setNoDelay(true);
       w.len = 0;
@@ -579,8 +488,19 @@ static void wsPoll() {
   for (auto &w : wsc) wsService(w);
 }
 
+// Its own task on core 0, so serving the page or scanning Wi-Fi never holds up live light messages
+static void wsTask(void *) {
+  while (true) {
+    if (otaBusy) vTaskDelay(pdMS_TO_TICKS(50));
+    else { wsPoll(); vTaskDelay(1); }
+  }
+}
+
 // ===================== HTTP Handlers =====================
 static void handleRoot() {
+  static const String etag = String("\"") + FW_VERSION + "-" + String(esp_rom_crc32_le(0, INDEX_HTML_GZ, INDEX_HTML_GZ_LEN), HEX) + "\"";
+  server.sendHeader("ETag", etag);
+  if (server.header("If-None-Match") == etag) { server.send(304); return; }  // the browser already has this page
   server.sendHeader("Content-Encoding", "gzip");
   server.sendHeader("Cache-Control", "no-cache");
   server.send_P(200, "text/html", reinterpret_cast<const char *>(INDEX_HTML_GZ), INDEX_HTML_GZ_LEN);
@@ -595,9 +515,9 @@ static void handleGetDmx() {
   sp = effSpeed;
   portEXIT_CRITICAL(&dmxMux);
 
-  char buf[576];
-  int o = snprintf(buf, sizeof(buf), "{\"ver\":\"%s\",\"fx\":\"%s\",\"sp\":%u,\"c\":[%u,%u,%u,%u,%u,%u,%u,%u],\"names\":\"",
-                   FW_VERSION, EFFECT_NAMES[ef], sp, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+  char buf[640];
+  int o = snprintf(buf, sizeof(buf), "{\"ver\":\"%s\",\"hz\":%u,\"fast\":%u,\"fx\":\"%s\",\"sp\":%u,\"c\":[%u,%u,%u,%u,%u,%u,%u,%u],\"names\":\"",
+                   FW_VERSION, unsigned(dmxHz), fastDmx ? 1u : 0u, EFFECT_NAMES[ef], sp, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
   for (uint8_t i = 0; i < EFFECT_COUNT && o < int(sizeof(buf)) - 16; i++)
     o += snprintf(buf + o, sizeof(buf) - o, "%s%s", i ? "," : "", EFFECT_NAMES[i]);
   snprintf(buf + o, sizeof(buf) - o, "\"}");
@@ -699,6 +619,7 @@ static void loadState() {
   uint8_t f = prefs.getUChar("fx", 0);
   activeEff = f < EFF_BEAT ? EffectId(f) : EFF_NONE;
   effSpeed = prefs.getUChar("sp", 50);
+  fastDmx = prefs.getUChar("fast", 0) != 0;
   prefs.end();
 }
 
@@ -716,6 +637,7 @@ static void saveStateIfIdle() {
   prefs.putBytes("ch", c, NUM_CH);
   prefs.putUChar("fx", f == EFF_BEAT ? 0 : f);
   prefs.putUChar("sp", sp);
+  prefs.putUChar("fast", fastDmx ? 1 : 0);
   prefs.end();
 }
 
@@ -752,6 +674,16 @@ static void setupWiFi() {
   Serial.printf("AP '%s' -> http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
 }
 
+// A new firmware must run for 15 s before it is kept. If it crashes before that, the ESP32 goes back
+// to the previous one by itself, so a bad update never needs a USB cable.
+extern "C" bool verifyRollbackLater() { return true; }
+static void keepFirmware() {
+  static bool kept = false;
+  if (kept || millis() < 15000) return;
+  kept = true;
+  esp_ota_mark_app_valid_cancel_rollback();
+}
+
 void setup() {
   Serial.begin(115200);
   delay(150);
@@ -769,15 +701,18 @@ void setup() {
   server.on("/api/wifi", HTTP_POST, handlePostWifi);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.on("/api/wifi/reset", HTTP_POST, handleResetWifi);
+  const char *wanted[] = {"If-None-Match"};
+  server.collectHeaders(wanted, 1);
   server.begin();
   wsServer.begin();
   wsServer.setNoDelay(true);
+  xTaskCreatePinnedToCore(wsTask, "ws", 6144, nullptr, 3, nullptr, 0);
   Serial.println("HTTP :80 + WebSocket :81 ready");
 }
 
 void loop() {
   server.handleClient();
-  wsPoll();
   saveStateIfIdle();
+  keepFirmware();
   delay(1);
 }
